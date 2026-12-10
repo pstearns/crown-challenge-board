@@ -162,6 +162,49 @@
     .lane .pins { display: none; }
   }
 
+  /* ---------- track leaders (top of the board) ---------- */
+  .leaders-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; margin: 6px 0 26px; }
+  @media (max-width: 820px) { .leaders-grid { grid-template-columns: 1fr; } }
+  .leader-card {
+    position: relative; overflow: hidden;
+    padding: 18px 20px 16px; border-radius: 18px;
+    background: linear-gradient(180deg, rgba(255,255,255,0.07), rgba(255,255,255,0.02));
+    border: 1px solid var(--glass-border);
+    backdrop-filter: blur(10px);
+  }
+  .leader-card.w { border-top: 3px solid var(--cyan); }
+  .leader-card.m { border-top: 3px solid var(--purple); }
+  .leader-card.a { border-top: 3px solid var(--pink); }
+  .leader-track {
+    display: flex; align-items: center; gap: 8px;
+    font-size: 12px; font-weight: 700; letter-spacing: 0.22em; text-transform: uppercase; color: var(--muted);
+  }
+  .leader-dot { width: 9px; height: 9px; border-radius: 50%; }
+  .leader-card.w .leader-dot { background: var(--cyan); box-shadow: 0 0 10px var(--cyan); }
+  .leader-card.m .leader-dot { background: var(--purple); box-shadow: 0 0 10px var(--purple); }
+  .leader-card.a .leader-dot { background: var(--pink); box-shadow: 0 0 10px var(--pink); }
+  .leader-crown {
+    position: absolute; top: 10px; right: 16px; font-size: 30px; line-height: 1;
+    color: var(--gold); text-shadow: 0 0 16px rgba(255, 210, 63, 0.8);
+    animation: crownBob 2.2s ease-in-out infinite;
+  }
+  .leader-name { font-size: 22px; font-weight: 700; margin-top: 12px; }
+  .leader-pts { display: flex; align-items: baseline; gap: 6px; margin-top: 2px; }
+  .leader-num { font-family: "Bungee", sans-serif; font-size: 40px; line-height: 1; }
+  .leader-card.w .leader-num { color: var(--cyan); text-shadow: 0 0 18px rgba(0, 229, 255, 0.4); }
+  .leader-card.m .leader-num { color: var(--purple); text-shadow: 0 0 18px rgba(185, 103, 255, 0.4); }
+  .leader-card.a .leader-num { color: var(--pink); text-shadow: 0 0 18px rgba(255, 46, 136, 0.4); }
+  .leader-unit { font-size: 12px; letter-spacing: 0.18em; text-transform: uppercase; color: var(--muted); }
+  .leader-bar {
+    height: 8px; border-radius: 999px; margin-top: 12px;
+    background: rgba(255, 255, 255, 0.08); overflow: hidden;
+  }
+  .leader-fill { display: block; height: 100%; width: 0; border-radius: 999px; transition: width 0.9s ease; }
+  .leader-card.w .leader-fill { background: linear-gradient(90deg, rgba(0,229,255,0.55), var(--cyan)); box-shadow: 0 0 12px rgba(0, 229, 255, 0.55); }
+  .leader-card.m .leader-fill { background: linear-gradient(90deg, rgba(185,103,255,0.55), var(--purple)); box-shadow: 0 0 12px rgba(185, 103, 255, 0.55); }
+  .leader-card.a .leader-fill { background: linear-gradient(90deg, rgba(255,46,136,0.55), var(--pink)); box-shadow: 0 0 12px rgba(255, 46, 136, 0.55); }
+  .leader-note { font-size: 12px; color: var(--muted); margin-top: 8px; }
+
   /* ---------- track tables ---------- */
   .track-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; }
   @media (max-width: 820px) { .track-grid { grid-template-columns: 1fr; } }
@@ -268,7 +311,7 @@
     <div class="eyebrow">Weekly &middot; Monthly &middot; 3-Month</div>
     <h1 class="title">THE CROWN</h1>
     <p class="subtitle">A three-track cycling challenge. Meet the objective, take the points. <b>Highest total takes the Crown.</b></p>
-    <div class="dates">Starts <span>Mon Dec 14, 2026</span> &nbsp;&middot;&nbsp; 3-month arc ends <span>Mar 14, 2027</span></div>
+    <div class="dates">Starts <span>Dec 1, 2026</span> &nbsp;&middot;&nbsp; 3-month arc ends <span>Mar 1, 2027</span></div>
     <nav class="topnav">
       <a href="#board">The Board</a>
       <a href="#tracks">Tracks</a>
@@ -283,6 +326,35 @@
     <span>THE ROAD IS OPEN</span>
     <svg width="34" height="34" viewBox="0 0 40 40" fill="none"><circle cx="20" cy="20" r="17" stroke="#ff2e88" stroke-width="2"/><circle cx="20" cy="20" r="11" stroke="#00e5ff" stroke-width="2"/><circle cx="20" cy="20" r="3.5" fill="#b967ff"/><g stroke="#ff2e88" stroke-width="2"><line x1="20" y1="1" x2="20" y2="6"/><line x1="20" y1="34" x2="20" y2="39"/><line x1="1" y1="20" x2="6" y2="20"/><line x1="34" y1="20" x2="39" y2="20"/><line x1="6.5" y1="6.5" x2="10" y2="10"/><line x1="30" y1="30" x2="33.5" y2="33.5"/><line x1="33.5" y1="6.5" x2="30" y2="10"/><line x1="10" y1="30" x2="6.5" y2="33.5"/></g></svg>
   </div>
+
+  <section id="leaders" aria-label="Track leaders">
+    <div class="leaders-grid">
+      <div class="leader-card w" id="leader-weekly">
+        <div class="leader-track"><span class="leader-dot"></span>Weekly</div>
+        <div class="leader-crown" aria-hidden="true">♛</div>
+        <div class="leader-name">No points yet</div>
+        <div class="leader-pts"><span class="leader-num">0</span><span class="leader-unit">pts</span></div>
+        <div class="leader-bar"><span class="leader-fill"></span></div>
+        <div class="leader-note">Max 6 / week</div>
+      </div>
+      <div class="leader-card m" id="leader-monthly">
+        <div class="leader-track"><span class="leader-dot"></span>Monthly</div>
+        <div class="leader-crown" aria-hidden="true">♛</div>
+        <div class="leader-name">No points yet</div>
+        <div class="leader-pts"><span class="leader-num">0</span><span class="leader-unit">pts</span></div>
+        <div class="leader-bar"><span class="leader-fill"></span></div>
+        <div class="leader-note">Max 9 / month</div>
+      </div>
+      <div class="leader-card a" id="leader-arc">
+        <div class="leader-track"><span class="leader-dot"></span>3-Month Arc</div>
+        <div class="leader-crown" aria-hidden="true">♛</div>
+        <div class="leader-name">No points yet</div>
+        <div class="leader-pts"><span class="leader-num">0</span><span class="leader-unit">pts</span></div>
+        <div class="leader-bar"><span class="leader-fill"></span></div>
+        <div class="leader-note">Max 11</div>
+      </div>
+    </div>
+  </section>
 
   <section id="board">
     <h2 class="sec"><span class="neon-pink">The</span> <span class="neon-cyan">Board</span></h2>
@@ -307,7 +379,7 @@
       </div>
       <div class="card track-card" id="track-arc">
         <h3>3-Month Arc <span class="max">max 11</span></h3>
-        <p class="per">Dec 14 – Mar 14 &middot; eFTP &amp; power improvement</p>
+        <p class="per">Dec 1 – Mar 1 &middot; eFTP &amp; power improvement</p>
         <div class="track-body"><p class="empty-note">No arc numbers posted yet.</p></div>
       </div>
     </div>
@@ -432,6 +504,7 @@
     if (!data.riders || !data.riders.length) {
       status.innerHTML = '<div class="notice">No riders on the board yet. The admin adds riders to the allowlist — then each rider claims a key and posts a baseline.</div>';
       renderTracks([]);
+      renderLeaders([], data.challenge_start);
       return;
     }
     var leader = data.leader;
@@ -477,6 +550,56 @@
       countUp(div.querySelector(".num"), r.crown, 900 + i * 150);
     });
     renderTracks(data.riders);
+    renderLeaders(data.riders, data.challenge_start);
+  }
+
+  /* Top-of-board leaders: who is on top of each pillar (weekly, monthly, arc). */
+  function renderLeaders(riders, challengeStart) {
+    var start = challengeStart ? new Date(challengeStart + "T12:00:00") : null;
+    var now = new Date();
+    function weeksElapsed() {
+      if (!start || isNaN(start)) return 1;
+      var ms = now - start;
+      if (ms < 0) return 1;
+      return Math.floor(ms / (7 * 24 * 3600 * 1000)) + 1;
+    }
+    function monthsElapsed() {
+      if (!start || isNaN(start)) return 1;
+      var m = (now.getFullYear() - start.getFullYear()) * 12 + (now.getMonth() - start.getMonth()) + 1;
+      return m < 1 ? 1 : m;
+    }
+    function pick(getTotal) {
+      var best = -1, names = [];
+      riders.forEach(function (r) {
+        var t = getTotal(r) || 0;
+        if (t > best) { best = t; names = [r.name]; }
+        else if (t === best && t > 0) { names.push(r.name); }
+      });
+      return { pts: best < 0 ? 0 : best, names: names };
+    }
+    function fill(cardId, picked, maxSoFar, maxLabel) {
+      var card = $(cardId);
+      if (!card) return;
+      var nameEl = card.querySelector(".leader-name");
+      var numEl = card.querySelector(".leader-num");
+      var fillEl = card.querySelector(".leader-fill");
+      var noteEl = card.querySelector(".leader-note");
+      if (!picked.names.length || picked.pts <= 0) {
+        nameEl.textContent = "No points yet";
+        numEl.textContent = "0";
+        fillEl.style.width = "0%";
+        noteEl.textContent = maxLabel;
+        return;
+      }
+      nameEl.textContent = picked.names.join(" & ");
+      countUp(numEl, picked.pts, 900);
+      var pct = maxSoFar > 0 ? Math.min(100, Math.round((picked.pts / maxSoFar) * 100)) : 0;
+      fillEl.style.width = pct + "%";
+      noteEl.textContent = picked.pts + " of " + maxSoFar + " max so far";
+    }
+    fill("leader-weekly", pick(function (r) { return r.weekly.total; }), 6 * weeksElapsed(), "Max 6 / week");
+    fill("leader-monthly", pick(function (r) { return r.monthly.total; }), 9 * monthsElapsed(), "Max 9 / month");
+    fill("leader-arc", pick(function (r) { return r.arc.total; }), 11, "Max 11");
   }
 
   function renderTracks(riders) {
