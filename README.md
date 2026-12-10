@@ -178,14 +178,13 @@ node -e "const c=require('crypto');const k=c.randomBytes(32).toString('base64url
 
 ## Deployment
 
-**Recommended: Git-connected auto-deploy.** Create the public repo
-`pstearns/crown-challenge-board`, push this directory to `main`, then
-connect it as the Pages project's source (Workers & Pages →
-crown-challenge-board → Settings → Builds & deployments → Connect to
-Git; owner `pstearns`, production branch `main`, no build command).
+**Recommended: Git-connected auto-deploy.** Public repo
+`pstearns/crown-challenge-board`, connected as the Pages project's
+source (owner `pstearns`, production branch `main`, no build command).
 Pages deploys on every push and compiles `functions/` during the
 build. This mirrors the Xert Training Dashboard
-(`pstearns/xert-training-dashboard`).
+(`pstearns/xert-training-dashboard`). Connected and first auto-deploy
+verified Dec 10, 2026.
 
 **Direct upload (fallback, not verified serving):**
 `node scripts/direct-upload.mjs` replicates wrangler's direct-upload
