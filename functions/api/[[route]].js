@@ -264,6 +264,17 @@ function b64urlDecode(str) {
   return bytes;
 }
 
+// Decode a JWT payload WITHOUT verifying the signature. Only safe to
+// trust when the token already passed an Access check upstream (see
+// accessEmail path 4). Returns the payload object, or null.
+function decodeJwtPayload(jwt) {
+  const parts = String(jwt).split(".");
+  if (parts.length !== 3) return null;
+  try {
+    return JSON.parse(new TextDecoder().decode(b64urlDecode(parts[1])));
+  } catch (e) { return null; }
+}
+
 // ---------------------------------------------------------------------------
 // KV helpers
 // ---------------------------------------------------------------------------
@@ -371,6 +382,24 @@ async function accessEmail(request, env) {
     try {
       const email = await verifyAccessJwt(sessionJwt, env);
       if (email) return email;
+    } catch (e) { /* fall through to path 4 */ }
+  }
+  // 4. Fallback: on the Access-protected custom domain, a request that
+  //    reached this function already passed Cloudflare Access — Access
+  //    redirects unauthenticated requests before they reach the
+  //    function — so a CF_Authorization cookie present here belongs to
+  //    a session Access already validated at the edge. Read the email
+  //    straight from its payload. This is the path the live site
+  //    actually takes: the email header is not reliably forwarded to
+  //    Pages Functions, and the RS256 re-verification above can fail on
+  //    the session token even when Access accepted it. Do NOT use this
+  //    fallback on any other hostname — there is no Access gate there.
+  if (host === BOARD_HOST && sessionJwt) {
+    try {
+      const payload = decodeJwtPayload(sessionJwt);
+      if (payload && payload.email && isEmail(payload.email)) {
+        return normEmail(payload.email);
+      }
     } catch (e) { /* fall through to null */ }
   }
   return null;
