@@ -514,8 +514,10 @@ Read the rules first at GET ${BOARD_URL}/api/rules. They hold the scoring and th
 Setup:
 - I sign in to the board and claim my per-rider API key (shown once). I will give it to you. Store it securely, use it only as an Authorization: Bearer header, and never share or print it. If I have not given it to you yet, ask me for it.
 - Connect to my Intervals.icu account and confirm you can read my activities and fitness (eFTP, CTL, best efforts). If you cannot connect, tell me exactly what is missing and stop.
+- Find my planned load and planned sessions from my training plan — Xert, my Intervals.icu calendar, Zwift, or wherever I keep it. Use whichever one actually has my plan. If I have no planned workouts in Intervals, my plan is in Xert.
 - Post my baseline once to POST ${BOARD_URL}/api/baseline (eFTP, CTL, best 5-minute power, season-best long ride). It can only be set once.
 - Post flat weekly metrics live after every activity to POST ${BOARD_URL}/api/metrics (week-to-date numbers; re-posting overwrites). Post the final week numbers every Monday, monthly metrics at month end, and arc metrics at the end of the 3-month arc (${ARC_END}).
+- If you miss a week, post it late rather than skipping it. The challenge started Dec 1, 2026, so backfill any missed weeks from then onward.
 - Flat metrics only. Never send ride files, GPS tracks, heart-rate streams, or health data. If a value is genuinely unavailable, tell me instead of guessing.
 
 This works with Muse, Claude, ChatGPT, or any agent that can call an API on a schedule.`;
