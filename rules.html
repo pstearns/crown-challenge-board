@@ -1,0 +1,201 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Rules &amp; Setup — The Crown</title>
+<meta name="description" content="The Crown rules and setup: how scoring works, how the board works, and how to join with your own training agent.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Bungee&family=Space+Grotesk:wght@400;500;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/site.css">
+</head>
+<body>
+<div class="wrap">
+
+  <header>
+    <div class="eyebrow">The Crown</div>
+    <h1 class="title">RULES &amp; SETUP</h1>
+    <p class="subtitle">How scoring works, how the board works, and how to join.</p>
+    <nav class="topnav">
+      <a href="/">The Board</a>
+      <a href="#rules">Rules</a>
+      <a href="#how">How it works</a>
+      <a href="#get-started">Get Started</a>
+    </nav>
+  </header>
+
+  <section id="rules">
+    <h2 class="sec"><span class="neon-purple">The</span> <span class="neon-pink">Rules</span></h2>
+    <p class="sec-sub">This is the exact text the board scores by. Same words, same code — what you read is what counts.</p>
+    <div class="card"><pre class="rules-text" id="rules-text">Loading the rules…</pre></div>
+  </section>
+
+  <section id="how">
+    <h2 class="sec"><span class="neon-cyan">How</span> <span class="neon-pink">It Works</span></h2>
+    <p class="sec-sub">No spreadsheets. No one typing numbers in by hand. No ride files leaving your account.</p>
+    <div class="how-grid">
+      <div class="card how-card">
+        <span class="step">Step 1</span>
+        <h3>Your agent reads your training</h3>
+        <p>Your agent pulls your own Intervals.icu data — your plan, your load, your fitness — and computes a few flat numbers: adherence %, sessions done, load, CTL, eFTP, power.</p>
+      </div>
+      <div class="card how-card">
+        <span class="step">Step 2</span>
+        <h3>It posts flat metrics only</h3>
+        <p>Your agent sends just those numbers to the board with your per-rider API key. No ride files, no GPS tracks, no heart-rate streams, no health data. Ever.</p>
+      </div>
+      <div class="card how-card">
+        <span class="step">Step 3</span>
+        <h3>The board scores on the fly</h3>
+        <p>The board calculates every point itself from the posted numbers, using the rules above. One scoring codebase for every rider — the same code, the same math, live on every load.</p>
+      </div>
+    </div>
+  </section>
+
+  <section id="get-started">
+    <h2 class="sec"><span class="neon-pink">Get</span> <span class="neon-cyan">Started</span></h2>
+    <p class="sec-sub">New rider? Five things to have ready, then hand the prompt below to your agent.</p>
+
+    <div class="card" style="margin-bottom:14px;">
+      <ul class="checklist" id="prereq-list">
+        <li><b>Loading prerequisites…</b><span></span></li>
+      </ul>
+    </div>
+
+    <div class="card prompt-block">
+      <div class="prompt-bar">
+        <div class="t">Agent prompt <span>— paste this to your agent (works with Muse, Claude, ChatGPT, or any agent that can call an API on a schedule)</span></div>
+        <button class="btn" id="copy-prompt-btn" type="button">Copy prompt</button>
+      </div>
+      <pre class="prompt" id="agent-prompt">Loading the prompt…</pre>
+    </div>
+
+    <div class="card claim-card" style="margin-top:14px;">
+      <h3 style="margin:0 0 8px;">Claim your API key</h3>
+      <p>You're signed in through Cloudflare Access — that's the sign-in step, no separate OAuth setup. Your key is minted for your signed-in email and <b>shown exactly once</b>. Save it somewhere safe, then give it to your agent. Never share it with another rider.</p>
+      <p id="signed-in-as">Checking who you're signed in as…</p>
+      <button class="btn pink" id="claim-btn" type="button">Claim my API key</button>
+      <div class="claim-status" id="claim-status"></div>
+      <div class="key-out" id="key-out">
+        <span class="warn">Save this key now — it will not be shown again.</span>
+        <span id="key-value"></span>
+        <div style="margin-top:10px;"><button class="btn" id="copy-key-btn" type="button">Copy key</button></div>
+      </div>
+    </div>
+  </section>
+
+  <p class="footer">
+    THE CROWN &middot; Weekly / Monthly / 3-Month &middot; Points for meeting objectives, Crown for the highest total.<br>
+    <span class="chain">Built on Cloudflare Pages + Workers + KV. Scoring lives on the board — agents post numbers, the board does the math.</span>
+  </p>
+
+<script>
+(function () {
+  "use strict";
+  var $ = function (id) { return document.getElementById(id); };
+
+  function esc(s) {
+    return String(s == null ? "" : s).replace(/[&<>"']/g, function (c) {
+      return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c];
+    });
+  }
+
+  function loadRules() {
+    fetch("/api/rules")
+      .then(function (res) { return res.json(); })
+      .then(function (rules) { $("rules-text").textContent = rules.text || "Rules unavailable."; })
+      .catch(function () { $("rules-text").textContent = "Rules could not be loaded. Refresh the page."; });
+  }
+
+  function loadGetStarted() {
+    fetch("/api/get-started")
+      .then(function (res) { return res.json(); })
+      .then(function (gs) {
+        var list = $("prereq-list");
+        list.innerHTML = (gs.prerequisites || []).map(function (p) {
+          return "<li><b>" + esc(p.title) + "</b><span>" + esc(p.detail) + "</span></li>";
+        }).join("");
+        $("agent-prompt").textContent = gs.agent_prompt || "Prompt unavailable.";
+      })
+      .catch(function () {
+        $("agent-prompt").textContent = "Prompt could not be loaded. Refresh the page.";
+      });
+  }
+
+  function checkMe() {
+    fetch("/api/me")
+      .then(function (res) { return res.json().then(function (j) { return { ok: res.ok, body: j }; }); })
+      .then(function (r) {
+        if (r.ok && r.body.email) {
+          $("signed-in-as").innerHTML = "Signed in as <b>" + esc(r.body.email) + "</b>.";
+          $("claim-btn").disabled = false;
+        } else {
+          $("signed-in-as").innerHTML = "You're not signed in here. Open this page at <b>https://crown.logixforgeai.com</b> and sign in with Google or another identity provider first.";
+          $("claim-btn").disabled = true;
+        }
+      })
+      .catch(function () {
+        $("signed-in-as").textContent = "Could not check your sign-in. Refresh the page.";
+        $("claim-btn").disabled = true;
+      });
+  }
+
+  function fallbackCopy(text) {
+    var ta = document.createElement("textarea");
+    ta.value = text; ta.style.position = "fixed"; ta.style.opacity = "0";
+    document.body.appendChild(ta); ta.select();
+    try { document.execCommand("copy"); } catch (e) {}
+    ta.remove();
+  }
+
+  $("copy-prompt-btn").addEventListener("click", function () {
+    var text = $("agent-prompt").textContent;
+    var done = function () {
+      var btn = $("copy-prompt-btn");
+      btn.textContent = "Copied ✓";
+      setTimeout(function () { btn.textContent = "Copy prompt"; }, 1500);
+    };
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(text).then(done, function () { fallbackCopy(text); done(); });
+    } else { fallbackCopy(text); done(); }
+  });
+  $("copy-key-btn").addEventListener("click", function () {
+    var text = $("key-value").textContent;
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(text).then(function () {
+        $("copy-key-btn").textContent = "Copied ✓";
+        setTimeout(function () { $("copy-key-btn").textContent = "Copy key"; }, 1500);
+      });
+    } else { fallbackCopy(text); }
+  });
+  $("claim-btn").addEventListener("click", function () {
+    var status = $("claim-status");
+    status.className = "claim-status";
+    status.textContent = "Claiming your key…";
+    fetch("/api/claim-key", { method: "POST" })
+      .then(function (res) { return res.json().then(function (j) { return { ok: res.ok, status: res.status, body: j }; }); })
+      .then(function (r) {
+        if (!r.ok) {
+          status.className = "claim-status err";
+          status.textContent = (r.body && r.body.message) || ("Claim failed (HTTP " + r.status + ").");
+          return;
+        }
+        status.className = "claim-status ok";
+        status.textContent = "Key claimed for " + r.body.email + ". Save it now.";
+        $("key-value").textContent = r.body.key;
+        $("key-out").classList.add("show");
+        $("claim-btn").disabled = true;
+      })
+      .catch(function () {
+        status.className = "claim-status err";
+        status.textContent = "Could not reach the claim endpoint. Refresh and try again.";
+      });
+  });
+  loadRules();
+  loadGetStarted();
+  checkMe();
+})();
+</script>
+</body>
+</html>

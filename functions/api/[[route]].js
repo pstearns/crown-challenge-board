@@ -54,7 +54,7 @@ const BOARD_HOST = "crown.logixforgeai.com";
 const BOARD_URL = "https://" + BOARD_HOST;
 const CHALLENGE_START = "2026-12-01"; // First day of the challenge. First scored week is Mon Nov 30–Sun Dec 6.
 const ARC_END = "2027-03-01"; // End of the 3-month arc.
-const RULES_VERSION = 1;
+const RULES_VERSION = 2;
 
 // ---------------------------------------------------------------------------
 // Rules — the single source of truth for scoring. The verbatim text is
@@ -76,26 +76,26 @@ Each rider captures a baseline when they join: eFTP (Intervals.icu), CTL,
 best 5-minute power, and season-best long ride. All improvement is measured
 against your own baseline — never against another rider.
 
-WEEKLY TRACK (Monday–Sunday week, max 6 points per week)
+WEEKLY TRACK (Monday–Sunday week, max 100 points per week)
 Your agent posts each week's flat metrics: adherence %, sessions planned,
 sessions completed, longest ride as % of your season-best long ride, weekly
 load, CTL, eFTP, best 5-minute power.
-- Adherence 90% or higher: 3 points. Adherence 70–89%: 1 point.
-- All planned sessions completed: 2 points.
-- Longest ride 80% or more of your season-best long ride: 1 point.
+- Adherence 90% or higher: 50 points. Adherence 70–89%: 15 points.
+- All planned sessions completed: 30 points.
+- Longest ride 80% or more of your season-best long ride: 20 points.
 
-MONTHLY TRACK (calendar month, max 9 points per month)
+MONTHLY TRACK (calendar month, max 100 points per month)
 Your agent posts each month's flat metrics: mean weekly adherence %, CTL at
 month start and month end, monthly load, planned monthly load.
-- Mean weekly adherence 85% or higher: 4 points.
-- CTL at month end higher than CTL at month start: 3 points.
-- Monthly load 90% or more of planned monthly load: 2 points.
+- Mean weekly adherence 85% or higher: 45 points.
+- CTL at month end higher than CTL at month start: 30 points.
+- Monthly load 90% or more of planned monthly load: 25 points.
 
-3-MONTH TRACK (awarded at the end of the arc, max 11 points)
+3-MONTH TRACK (awarded at the end of the arc, max 100 points)
 Your agent posts your end-of-arc numbers: eFTP, CTL, best 5-minute power.
-- eFTP gain of 3% or more vs baseline: 5 points. Gain of 1.5–2.9%: 2 points.
-- 5-minute power gain of 3% or more vs baseline: 3 points.
-- CTL gain of 10 or more vs baseline: 3 points. Gain of 5–9: 1 point.
+- eFTP gain of 3% or more vs baseline: 50 points. Gain of 1.5–2.9%: 20 points.
+- 5-minute power gain of 3% or more vs baseline: 25 points.
+- CTL gain of 10 or more vs baseline: 25 points. Gain of 5–9: 10 points.
 
 THE CROWN
 Crown total = weekly total + monthly total + 3-month total. Highest total
@@ -110,38 +110,55 @@ const RULES = {
     weekly: {
       name: "Weekly",
       period: "Monday–Sunday week",
-      max_points_per_period: 6,
+      max_points_per_period: 100,
       objectives: [
-        { id: "adherence_high", label: "Adherence 90% or higher", points: 3, rule: "adherence_pct >= 90" },
-        { id: "adherence_mid", label: "Adherence 70–89%", points: 1, rule: "adherence_pct >= 70 and < 90" },
-        { id: "all_sessions", label: "All planned sessions completed", points: 2, rule: "sessions_completed >= sessions_planned and sessions_planned > 0" },
-        { id: "long_ride", label: "Longest ride 80%+ of season-best long ride", points: 1, rule: "longest_ride_pct >= 80" },
+        { id: "adherence_high", label: "Adherence 90% or higher", points: 50, rule: "adherence_pct >= 90" },
+        { id: "adherence_mid", label: "Adherence 70–89%", points: 15, rule: "adherence_pct >= 70 and < 90" },
+        { id: "all_sessions", label: "All planned sessions completed", points: 30, rule: "sessions_completed >= sessions_planned and sessions_planned > 0" },
+        { id: "long_ride", label: "Longest ride 80%+ of season-best long ride", points: 20, rule: "longest_ride_pct >= 80" },
       ],
     },
     monthly: {
       name: "Monthly",
       period: "Calendar month",
-      max_points_per_period: 9,
+      max_points_per_period: 100,
       objectives: [
-        { id: "mean_adherence", label: "Mean weekly adherence 85% or higher", points: 4, rule: "mean_adherence_pct >= 85" },
-        { id: "ctl_up", label: "CTL at month end higher than month start", points: 3, rule: "ctl_end > ctl_start" },
-        { id: "load_plan", label: "Monthly load 90%+ of planned monthly load", points: 2, rule: "load >= 0.9 * planned_load" },
+        { id: "mean_adherence", label: "Mean weekly adherence 85% or higher", points: 45, rule: "mean_adherence_pct >= 85" },
+        { id: "ctl_up", label: "CTL at month end higher than month start", points: 30, rule: "ctl_end > ctl_start" },
+        { id: "load_plan", label: "Monthly load 90%+ of planned monthly load", points: 25, rule: "load >= 0.9 * planned_load" },
       ],
     },
     arc: {
       name: "3-Month Arc",
       period: "Challenge start to March 1, 2027",
-      max_points_per_period: 11,
+      max_points_per_period: 100,
       objectives: [
-        { id: "eftp_gain_high", label: "eFTP gain 3%+ vs baseline", points: 5, rule: "(eftp - baseline_eftp) / baseline_eftp >= 0.03" },
-        { id: "eftp_gain_mid", label: "eFTP gain 1.5–2.9% vs baseline", points: 2, rule: "gain >= 0.015 and < 0.03" },
-        { id: "power_gain", label: "5-minute power gain 3%+ vs baseline", points: 3, rule: "(best5min - baseline_best5min) / baseline_best5min >= 0.03" },
-        { id: "ctl_gain_high", label: "CTL gain 10+ vs baseline", points: 3, rule: "ctl - baseline_ctl >= 10" },
-        { id: "ctl_gain_mid", label: "CTL gain 5–9 vs baseline", points: 1, rule: "gain >= 5 and < 10" },
+        { id: "eftp_gain_high", label: "eFTP gain 3%+ vs baseline", points: 50, rule: "(eftp - baseline_eftp) / baseline_eftp >= 0.03" },
+        { id: "eftp_gain_mid", label: "eFTP gain 1.5–2.9% vs baseline", points: 20, rule: "gain >= 0.015 and < 0.03" },
+        { id: "power_gain", label: "5-minute power gain 3%+ vs baseline", points: 25, rule: "(best5min - baseline_best5min) / baseline_best5min >= 0.03" },
+        { id: "ctl_gain_high", label: "CTL gain 10+ vs baseline", points: 25, rule: "ctl - baseline_ctl >= 10" },
+        { id: "ctl_gain_mid", label: "CTL gain 5–9 vs baseline", points: 10, rule: "gain >= 5 and < 10" },
       ],
     },
   },
   crown: "Crown total = weekly total + monthly total + 3-month total. Highest total wins.",
+  post: {
+    auth: "Send your per-rider API key as an Authorization: Bearer header. The email in the body must match the key's rider.",
+    baseline: {
+      method: "POST",
+      path: "/api/baseline",
+      note: "Post once only. A second post returns 409.",
+      example: { email: "me@example.com", eftp: 248, ctl: 46, best5min: 286, long_ride_km: 140.8, long_ride_name: "Pinewood Showdown", long_ride_date: "2026-09-19" },
+    },
+    metrics: {
+      method: "POST",
+      path: "/api/metrics",
+      note: "Re-posting the same week or month overwrites it. Post week-to-date numbers live after every activity; post the final week numbers every Monday.",
+      weekly: { email: "me@example.com", type: "weekly", week_start: "2026-11-30", adherence_pct: 92, sessions_planned: 4, sessions_completed: 4, longest_ride_pct: 85, load: 320, ctl: 48, eftp: 249, best5min: 288 },
+      monthly: { email: "me@example.com", type: "monthly", month: "2026-12", mean_adherence_pct: 88, ctl_start: 46, ctl_end: 50, load: 1250, planned_load: 1300 },
+      arc: { email: "me@example.com", type: "arc", eftp: 256, ctl: 57, best5min: 295 },
+    },
+  },
 };
 
 // ---------------------------------------------------------------------------
@@ -153,15 +170,15 @@ function weeklyScore(m) {
   const earned = [];
   let points = 0;
   if (typeof m.adherence_pct === "number") {
-    if (m.adherence_pct >= 90) { points += 3; earned.push("adherence_high"); }
-    else if (m.adherence_pct >= 70) { points += 1; earned.push("adherence_mid"); }
+    if (m.adherence_pct >= 90) { points += 50; earned.push("adherence_high"); }
+    else if (m.adherence_pct >= 70) { points += 15; earned.push("adherence_mid"); }
   }
   if (typeof m.sessions_planned === "number" && typeof m.sessions_completed === "number"
     && m.sessions_planned > 0 && m.sessions_completed >= m.sessions_planned) {
-    points += 2; earned.push("all_sessions");
+    points += 30; earned.push("all_sessions");
   }
   if (typeof m.longest_ride_pct === "number" && m.longest_ride_pct >= 80) {
-    points += 1; earned.push("long_ride");
+    points += 20; earned.push("long_ride");
   }
   return { points, earned };
 }
@@ -170,14 +187,14 @@ function monthlyScore(m) {
   const earned = [];
   let points = 0;
   if (typeof m.mean_adherence_pct === "number" && m.mean_adherence_pct >= 85) {
-    points += 4; earned.push("mean_adherence");
+    points += 45; earned.push("mean_adherence");
   }
   if (typeof m.ctl_start === "number" && typeof m.ctl_end === "number" && m.ctl_end > m.ctl_start) {
-    points += 3; earned.push("ctl_up");
+    points += 30; earned.push("ctl_up");
   }
   if (typeof m.load === "number" && typeof m.planned_load === "number"
     && m.planned_load > 0 && m.load >= 0.9 * m.planned_load) {
-    points += 2; earned.push("load_plan");
+    points += 25; earned.push("load_plan");
   }
   return { points, earned };
 }
@@ -188,17 +205,17 @@ function arcScore(baseline, end) {
   if (!baseline || !end) return { points, earned };
   if (baseline.eftp > 0 && typeof end.eftp === "number") {
     const gain = (end.eftp - baseline.eftp) / baseline.eftp;
-    if (gain >= 0.03) { points += 5; earned.push("eftp_gain_high"); }
-    else if (gain >= 0.015) { points += 2; earned.push("eftp_gain_mid"); }
+    if (gain >= 0.03) { points += 50; earned.push("eftp_gain_high"); }
+    else if (gain >= 0.015) { points += 20; earned.push("eftp_gain_mid"); }
   }
   if (baseline.best5min > 0 && typeof end.best5min === "number") {
     const gain = (end.best5min - baseline.best5min) / baseline.best5min;
-    if (gain >= 0.03) { points += 3; earned.push("power_gain"); }
+    if (gain >= 0.03) { points += 25; earned.push("power_gain"); }
   }
   if (typeof baseline.ctl === "number" && typeof end.ctl === "number") {
     const gain = end.ctl - baseline.ctl;
-    if (gain >= 10) { points += 3; earned.push("ctl_gain_high"); }
-    else if (gain >= 5) { points += 1; earned.push("ctl_gain_mid"); }
+    if (gain >= 10) { points += 25; earned.push("ctl_gain_high"); }
+    else if (gain >= 5) { points += 10; earned.push("ctl_gain_mid"); }
   }
   return { points, earned };
 }
@@ -490,53 +507,18 @@ const PREREQUISITES = [
 ];
 
 function buildAgentPrompt() {
-  return `You are my training agent. I want to join The Crown, a multi-rider cycling challenge board. Set me up and keep my scores posted for the whole challenge.
+  return `You are my training agent for The Crown, a multi-rider cycling challenge board at ${BOARD_URL}.
 
-THE BOARD
-- Board URL: ${BOARD_URL}
-- Challenge start: ${CHALLENGE_START}. The 3-month arc ends ${ARC_END}.
-- Three point-based tracks — weekly, monthly, 3-month — summed for the Crown (overall winner). Points are earned by meeting objectives; everyone who hits an objective gets the points. Read the full rules at GET ${BOARD_URL}/api/rules before you do anything else.
+Read the rules first at GET ${BOARD_URL}/api/rules. They hold the scoring and the exact JSON to post for the baseline and for weekly, monthly, and arc metrics. The board calculates all points itself; you only post flat metrics.
 
-STEP 1 — CLAIM MY API KEY
-- I will sign in to the board myself (it uses Cloudflare Access — sign in with Google or another identity provider), open Get Started, and claim my per-rider API key. The key is shown once.
-- I will give you the key. Store it securely and never share it, print it in full, or put it in a file that could be published. Use it only as an Authorization: Bearer header to this board's API.
-- If I have not given you the key yet, ask me for it — do not guess one.
+Setup:
+- I sign in to the board and claim my per-rider API key (shown once). I will give it to you. Store it securely, use it only as an Authorization: Bearer header, and never share or print it. If I have not given it to you yet, ask me for it.
+- Connect to my Intervals.icu account and confirm you can read my activities and fitness (eFTP, CTL, best efforts). If you cannot connect, tell me exactly what is missing and stop.
+- Post my baseline once to POST ${BOARD_URL}/api/baseline (eFTP, CTL, best 5-minute power, season-best long ride). It can only be set once.
+- Post flat weekly metrics live after every activity to POST ${BOARD_URL}/api/metrics (week-to-date numbers; re-posting overwrites). Post the final week numbers every Monday, monthly metrics at month end, and arc metrics at the end of the 3-month arc (${ARC_END}).
+- Flat metrics only. Never send ride files, GPS tracks, heart-rate streams, or health data. If a value is genuinely unavailable, tell me instead of guessing.
 
-STEP 2 — CONNECT TO MY INTERVALS.ICU ACCOUNT
-- Connect to my Intervals.icu account (API key or OAuth, whichever I have set up) and confirm you can read my activities and fitness data: eFTP, CTL, best efforts, and my activity list.
-- If you cannot connect, tell me exactly what is missing and stop — do not invent numbers.
-
-STEP 3 — CAPTURE AND POST MY BASELINE
-- Read these four numbers from my Intervals.icu account: eFTP, CTL, best 5-minute power (current season), and my season-best long ride (distance in km, plus its name and date).
-- POST them to ${BOARD_URL}/api/baseline with my email in the body and my board API key as the Bearer token:
-  {"email": "me@example.com", "eftp": 248, "ctl": 46, "best5min": 286, "long_ride_km": 140.8, "long_ride_name": "Pinewood Showdown", "long_ride_date": "2026-09-19"}
-- The baseline can only be set once. If the board says it already exists, tell me and stop.
-
-STEP 4 — POST MY FLAT WEEKLY METRICS, LIVE AS I RIDE
-- Score on the fly: after every activity, read my Intervals.icu data and my training plan, compute the week-to-date flat metrics, and POST them to ${BOARD_URL}/api/metrics with my email and Bearer key. Re-posting the same week overwrites it, so each post updates the week's points live. Flat metrics only — never send ride files, GPS tracks, heart-rate streams, or any health data.
-  {"email": "me@example.com", "type": "weekly", "week_start": "2026-11-30", "adherence_pct": 92, "sessions_planned": 4, "sessions_completed": 4, "longest_ride_pct": 85, "load": 320, "ctl": 48, "eftp": 249, "best5min": 288}
-  - adherence_pct: my actual training load so far this week as a percentage of my planned load for the days elapsed so far (from my training plan — Xert, Intervals calendar, Zwift plan, or similar).
-  - sessions_planned / sessions_completed: planned sessions for the week vs sessions I have actually done so far.
-  - longest_ride_pct: my longest ride so far this week as a percentage of my season-best long ride.
-  - load: my total Intervals training load so far this week. ctl / eftp / best5min: my current values.
-  - week_start must be the Monday of the week, in YYYY-MM-DD form.
-- Every Monday, post the final metrics for the week that just ended (Monday–Sunday), so the week's points are complete.
-- If I miss a week, post it late rather than skipping it. If a value is genuinely unavailable, tell me instead of guessing.
-
-STEP 5 — POST MONTHLY AND 3-MONTH METRICS
-- At the end of each calendar month, POST {"email": "me@example.com", "type": "monthly", "month": "2026-12", "mean_adherence_pct": 88, "ctl_start": 46, "ctl_end": 50, "load": 1250, "planned_load": 1300} — mean weekly adherence for the month, CTL at month start and end, monthly load and planned monthly load.
-- At the end of the 3-month arc (March 14, 2027), POST {"email": "me@example.com", "type": "arc", "eftp": 256, "ctl": 57, "best5min": 295} — my end-of-arc eFTP, CTL, and best 5-minute power.
-
-HOW SCORING WORKS
-- The board calculates all points itself from the flat metrics I post, using the rules at GET ${BOARD_URL}/api/rules. I do not calculate points — I only post the metrics.
-- Weekly (max 6/week): adherence 90%+ = 3 points, 70–89% = 1 point; all planned sessions completed = 2 points; longest ride 80%+ of season-best = 1 point.
-- Monthly (max 9/month): mean adherence 85%+ = 4 points; CTL up over the month = 3 points; monthly load 90%+ of planned = 2 points.
-- 3-month (max 11): eFTP gain 3%+ = 5 points (1.5–2.9% = 2 points); 5-minute power gain 3%+ = 3 points; CTL gain 10+ = 3 points (5–9 = 1 point).
-- Crown total = weekly + monthly + 3-month. Highest total wins.
-
-CHECKING THE BOARD
-- You can read the standings anytime with GET ${BOARD_URL}/api/board using my Bearer key.
-- This setup works with Muse, Claude, ChatGPT, or any agent that can call an API on a schedule.`;
+This works with Muse, Claude, ChatGPT, or any agent that can call an API on a schedule.`;
 }
 
 // ---------------------------------------------------------------------------
