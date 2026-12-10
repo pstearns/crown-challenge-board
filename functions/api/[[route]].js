@@ -336,7 +336,7 @@ async function authAdmin(request, env) {
   return (await sha256Hex(key.trim())) === stored.hash;
 }
 
-// Access identity. Two paths, in order:
+// Access identity. Three paths, in order:
 //  1. The Cf-Access-Authenticated-User-Email header — trusted ONLY when the
 //     request arrived on the Access-protected custom domain, because
 //     Cloudflare Access sets (and overwrites) that header there. On any
@@ -345,8 +345,12 @@ async function authAdmin(request, env) {
 //  2. The CF-Access-JWT-Assertion header — a JWT signed by Cloudflare
 //     Access. Verified here (RS256 against Access's published certs, plus
 //     expiry and issuer checks). Spoof-proof, and it works on any
-//     hostname. This is the fallback because the email header is not
-//     reliably forwarded to Pages Functions.
+//     hostname.
+//  3. The CF_Authorization session cookie — the same Access JWT, carried
+//     in the browser's session cookie and verified exactly like (2). This
+//     is the path that actually reaches Pages Functions from a signed-in
+//     browser: the email header is not reliably forwarded to Pages
+//     Functions, and browsers never send the JWT-assertion header.
 let certCache = { fetchedAt: 0, keys: {} };
 
 async function accessEmail(request, env) {
@@ -361,6 +365,26 @@ async function accessEmail(request, env) {
       const email = await verifyAccessJwt(jwt, env);
       if (email) return email;
     } catch (e) { /* fall through to null */ }
+  }
+  const sessionJwt = getCookie(request.headers.get("Cookie") || "", "CF_Authorization");
+  if (sessionJwt) {
+    try {
+      const email = await verifyAccessJwt(sessionJwt, env);
+      if (email) return email;
+    } catch (e) { /* fall through to null */ }
+  }
+  return null;
+}
+
+// Read one named value out of a Cookie header. Returns null when absent.
+function getCookie(cookieHeader, name) {
+  for (const part of cookieHeader.split(";")) {
+    const eq = part.indexOf("=");
+    if (eq === -1) continue;
+    if (part.slice(0, eq).trim() === name) {
+      const raw = part.slice(eq + 1).trim();
+      try { return decodeURIComponent(raw); } catch (e) { return raw; }
+    }
   }
   return null;
 }
