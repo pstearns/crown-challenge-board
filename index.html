@@ -280,13 +280,13 @@
 
   <div class="chainring" aria-hidden="true">
     <svg width="34" height="34" viewBox="0 0 40 40" fill="none"><circle cx="20" cy="20" r="17" stroke="#00e5ff" stroke-width="2"/><circle cx="20" cy="20" r="11" stroke="#ff2e88" stroke-width="2"/><circle cx="20" cy="20" r="3.5" fill="#b967ff"/><g stroke="#00e5ff" stroke-width="2"><line x1="20" y1="1" x2="20" y2="6"/><line x1="20" y1="34" x2="20" y2="39"/><line x1="1" y1="20" x2="6" y2="20"/><line x1="34" y1="20" x2="39" y2="20"/><line x1="6.5" y1="6.5" x2="10" y2="10"/><line x1="30" y1="30" x2="33.5" y2="33.5"/><line x1="33.5" y1="6.5" x2="30" y2="10"/><line x1="10" y1="30" x2="6.5" y2="33.5"/></g></svg>
-    <span>LANES ARE OPEN</span>
+    <span>THE ROAD IS OPEN</span>
     <svg width="34" height="34" viewBox="0 0 40 40" fill="none"><circle cx="20" cy="20" r="17" stroke="#ff2e88" stroke-width="2"/><circle cx="20" cy="20" r="11" stroke="#00e5ff" stroke-width="2"/><circle cx="20" cy="20" r="3.5" fill="#b967ff"/><g stroke="#ff2e88" stroke-width="2"><line x1="20" y1="1" x2="20" y2="6"/><line x1="20" y1="34" x2="20" y2="39"/><line x1="1" y1="20" x2="6" y2="20"/><line x1="34" y1="20" x2="39" y2="20"/><line x1="6.5" y1="6.5" x2="10" y2="10"/><line x1="30" y1="30" x2="33.5" y2="33.5"/><line x1="33.5" y1="6.5" x2="30" y2="10"/><line x1="10" y1="30" x2="6.5" y2="33.5"/></g></svg>
   </div>
 
   <section id="board">
     <h2 class="sec"><span class="neon-pink">The</span> <span class="neon-cyan">Board</span></h2>
-    <p class="sec-sub">Every lane is a rider. Every point was earned against an objective — never against another rider's engine. <button class="btn ghost" id="refresh-btn" type="button">Refresh</button></p>
+    <p class="sec-sub">Every rider gets a row. Every point was earned against an objective — never against another rider's engine. <button class="btn ghost" id="refresh-btn" type="button">Refresh</button></p>
     <div id="board-status"></div>
     <div class="lanes" id="lanes"></div>
   </section>
@@ -452,8 +452,8 @@
       var gutters = r.weekly.weeks.filter(function (w) { return w.points === 0; }).length;
       var badges = "";
       if (r.baseline_status !== "captured") badges += '<span class="badge awaiting">Awaiting baseline</span>';
-      if (strikes) badges += '<span class="badge strike">Strike × ' + strikes + ' — perfect week</span>';
-      if (gutters) badges += '<span class="badge gutter">Gutter × ' + gutters + ' — zero week</span>';
+      if (strikes) badges += '<span class="badge strike">Full gas × ' + strikes + ' — perfect week</span>';
+      if (gutters) badges += '<span class="badge gutter">Off the back × ' + gutters + ' — zero week</span>';
       var div = document.createElement("div");
       div.className = "lane" + (isLeader ? " leader" : "");
       div.style.animationDelay = (i * 0.08) + "s";
@@ -471,7 +471,7 @@
           '</div>' +
           (badges ? '<div class="badges">' + badges + '</div>' : "") +
         '</div>' +
-        '<div class="pins" aria-hidden="true">🎳</div>' +
+        '<div class="pins" aria-hidden="true">🚴</div>' +
         '<div class="total"><div class="num" data-total="' + r.crown + '">0</div><div class="lbl">Crown pts</div></div>';
       lanes.appendChild(div);
       countUp(div.querySelector(".num"), r.crown, 900 + i * 150);
