@@ -52,8 +52,8 @@
 
 const BOARD_HOST = "crown.logixforgeai.com";
 const BOARD_URL = "https://" + BOARD_HOST;
-const CHALLENGE_START = "2026-12-14"; // Monday — first week of the challenge.
-const ARC_END = "2027-03-14"; // End of the 3-month arc.
+const CHALLENGE_START = "2026-12-01"; // First day of the challenge. First scored week is Mon Nov 30–Sun Dec 6.
+const ARC_END = "2027-03-01"; // End of the 3-month arc.
 const RULES_VERSION = 1;
 
 // ---------------------------------------------------------------------------
@@ -69,7 +69,7 @@ The Crown is a three-track cycling challenge. Points are earned by meeting
 objectives — everyone who hits an objective gets the points — and the Crown
 goes to the rider with the highest total across all three tracks.
 
-Challenge start: Monday, December 14, 2026. The 3-month arc ends March 14, 2027.
+Challenge start: December 1, 2026. The 3-month arc ends March 1, 2027.
 
 BASELINES
 Each rider captures a baseline when they join: eFTP (Intervals.icu), CTL,
@@ -130,7 +130,7 @@ const RULES = {
     },
     arc: {
       name: "3-Month Arc",
-      period: "Challenge start to March 14, 2027",
+      period: "Challenge start to March 1, 2027",
       max_points_per_period: 11,
       objectives: [
         { id: "eftp_gain_high", label: "eFTP gain 3%+ vs baseline", points: 5, rule: "(eftp - baseline_eftp) / baseline_eftp >= 0.03" },
@@ -494,7 +494,7 @@ function buildAgentPrompt() {
 
 THE BOARD
 - Board URL: ${BOARD_URL}
-- Challenge start: Monday, ${CHALLENGE_START}. The 3-month arc ends ${ARC_END}.
+- Challenge start: ${CHALLENGE_START}. The 3-month arc ends ${ARC_END}.
 - Three point-based tracks — weekly, monthly, 3-month — summed for the Crown (overall winner). Points are earned by meeting objectives; everyone who hits an objective gets the points. Read the full rules at GET ${BOARD_URL}/api/rules before you do anything else.
 
 STEP 1 — CLAIM MY API KEY
@@ -512,14 +512,15 @@ STEP 3 — CAPTURE AND POST MY BASELINE
   {"email": "me@example.com", "eftp": 248, "ctl": 46, "best5min": 286, "long_ride_km": 140.8, "long_ride_name": "Pinewood Showdown", "long_ride_date": "2026-09-19"}
 - The baseline can only be set once. If the board says it already exists, tell me and stop.
 
-STEP 4 — POST MY FLAT WEEKLY METRICS, EVERY WEEK
-- Every Monday, for the week that just ended (Monday–Sunday), read my Intervals.icu data and my training plan, compute these flat metrics, and POST them to ${BOARD_URL}/api/metrics with my email and Bearer key. Flat metrics only — never send ride files, GPS tracks, heart-rate streams, or any health data.
-  {"email": "me@example.com", "type": "weekly", "week_start": "2026-12-14", "adherence_pct": 92, "sessions_planned": 4, "sessions_completed": 4, "longest_ride_pct": 85, "load": 320, "ctl": 48, "eftp": 249, "best5min": 288}
-  - adherence_pct: my actual training load for the week as a percentage of my planned load (from my training plan — Xert, Intervals calendar, Zwift plan, or similar).
-  - sessions_planned / sessions_completed: planned sessions vs sessions I actually did.
-  - longest_ride_pct: my longest ride that week as a percentage of my season-best long ride.
-  - load: my total Intervals training load for the week. ctl / eftp / best5min: my current values at week end.
+STEP 4 — POST MY FLAT WEEKLY METRICS, LIVE AS I RIDE
+- Score on the fly: after every activity, read my Intervals.icu data and my training plan, compute the week-to-date flat metrics, and POST them to ${BOARD_URL}/api/metrics with my email and Bearer key. Re-posting the same week overwrites it, so each post updates the week's points live. Flat metrics only — never send ride files, GPS tracks, heart-rate streams, or any health data.
+  {"email": "me@example.com", "type": "weekly", "week_start": "2026-11-30", "adherence_pct": 92, "sessions_planned": 4, "sessions_completed": 4, "longest_ride_pct": 85, "load": 320, "ctl": 48, "eftp": 249, "best5min": 288}
+  - adherence_pct: my actual training load so far this week as a percentage of my planned load for the days elapsed so far (from my training plan — Xert, Intervals calendar, Zwift plan, or similar).
+  - sessions_planned / sessions_completed: planned sessions for the week vs sessions I have actually done so far.
+  - longest_ride_pct: my longest ride so far this week as a percentage of my season-best long ride.
+  - load: my total Intervals training load so far this week. ctl / eftp / best5min: my current values.
   - week_start must be the Monday of the week, in YYYY-MM-DD form.
+- Every Monday, post the final metrics for the week that just ended (Monday–Sunday), so the week's points are complete.
 - If I miss a week, post it late rather than skipping it. If a value is genuinely unavailable, tell me instead of guessing.
 
 STEP 5 — POST MONTHLY AND 3-MONTH METRICS
