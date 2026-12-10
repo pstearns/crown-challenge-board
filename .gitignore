@@ -1,0 +1,23 @@
+# Nothing in this repo should ever hold a token, key, secret, or rider
+# data. Rider API keys are minted by the claim endpoint and stored as
+# SHA-256 hashes in KV. The admin key is held by the admin only, its
+# hash in KV. All rider data lives in KV only — never in a file.
+.DS_Store
+__pycache__/
+*.pyc
+
+# Local secrets and environment files (never commit these).
+.env
+.env.*
+.dev.vars
+*.local
+
+# Cloudflare Wrangler local state (may hold dev secrets and credentials).
+.wrangler/
+
+# Node (not used by the app, but keep the tree clean if tooling is added).
+node_modules/
+
+# Editors.
+.vscode/
+.idea/

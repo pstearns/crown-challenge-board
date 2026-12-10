@@ -1,0 +1,879 @@
+/**
+ * Crown Challenge Board — API.
+ *
+ * One Pages Function serves every /api/* route. The board is a multi-rider
+ * cycling challenge: three point-based tracks (weekly, monthly, 3-month)
+ * summed for the Crown. Points are earned by meeting objectives, so the
+ * scoring scales to any number of riders — everyone who hits an objective
+ * gets the points, and the Crown goes to the highest total.
+ *
+ * Privacy design (the whole point of this file):
+ *  - Agents NEVER send ride files, GPS tracks, heart-rate streams, or
+ *    health data. Each rider's agent pulls its own rider's Intervals.icu
+ *    data, computes flat metrics, and POSTs only those flat numbers.
+ *  - This Worker calculates points on the fly from the posted metrics
+ *    using the rules below. The site is the single source of truth for
+ *    scoring: the rules live here, the points are computed here, and both
+ *    riders are scored by the same code. No manual data entry by riders.
+ *  - Rider data lives in KV only. This repo holds code and rules — no
+ *    rider data, no keys, no secrets.
+ *
+ * Auth:
+ *  - Per-rider API keys (NOT one shared key). A rider claims their key in
+ *    the browser: sign in through Cloudflare Access (Google etc. is the
+ *    OAuth step — no separate OAuth server), then POST /api/claim-key.
+ *    The claim endpoint reads the Access identity and mints a random key,
+ *    storing only its SHA-256 hash in KV. The key is shown once.
+ *  - POST /api/metrics and /api/baseline take the rider's email in the
+ *    body plus `Authorization: Bearer <key>`. The Worker hashes the key
+ *    and compares it to the stored hash for that email.
+ *  - Admin (the allowlist) uses a separate admin key: POST
+ *    /api/admin-riders with `X-Admin-Key`. Only its SHA-256 hash is in
+ *    KV (`admin_key_hash`); the plaintext is held by the admin.
+ *
+ * Allowlist source of truth:
+ *  - The rider registry in KV (`riders`) is the source of truth for the
+ *    challenge: who can claim a key, post metrics, and appear on the
+ *    board. The Cloudflare Access application on crown.logixforgeai.com
+ *    is the front-door gate: who can open the site at all. Keep them in
+ *    sync — adding a rider means both steps (see README.md).
+ *
+ * Hostnames: mutating endpoints and /api/board require the custom domain
+ * (Access-protected) or localhost. /api/rules and /api/get-started are
+ * public on any hostname — they hold no rider data, and a new rider's
+ * agent needs to read them before it has a key.
+ *
+ * @param {Object} context - Pages Function context ({ request, env, params }).
+ */
+
+// ---------------------------------------------------------------------------
+// Config
+// ---------------------------------------------------------------------------
+
+const BOARD_HOST = "crown.logixforgeai.com";
+const BOARD_URL = "https://" + BOARD_HOST;
+const CHALLENGE_START = "2026-12-14"; // Monday — first week of the challenge.
+const ARC_END = "2027-03-14"; // End of the 3-month arc.
+const RULES_VERSION = 1;
+
+// ---------------------------------------------------------------------------
+// Rules — the single source of truth for scoring. The verbatim text is
+// served by GET /api/rules and rendered on the board, so what riders read
+// is exactly what this code scores. If a rule changes, change it here and
+// the text, the scoring, and the Get Started prompt all move together.
+// ---------------------------------------------------------------------------
+
+const RULES_TEXT = `THE CROWN — HOW SCORING WORKS
+
+The Crown is a three-track cycling challenge. Points are earned by meeting
+objectives — everyone who hits an objective gets the points — and the Crown
+goes to the rider with the highest total across all three tracks.
+
+Challenge start: Monday, December 14, 2026. The 3-month arc ends March 14, 2027.
+
+BASELINES
+Each rider captures a baseline when they join: eFTP (Intervals.icu), CTL,
+best 5-minute power, and season-best long ride. All improvement is measured
+against your own baseline — never against another rider.
+
+WEEKLY TRACK (Monday–Sunday week, max 6 points per week)
+Your agent posts each week's flat metrics: adherence %, sessions planned,
+sessions completed, longest ride as % of your season-best long ride, weekly
+load, CTL, eFTP, best 5-minute power.
+- Adherence 90% or higher: 3 points. Adherence 70–89%: 1 point.
+- All planned sessions completed: 2 points.
+- Longest ride 80% or more of your season-best long ride: 1 point.
+
+MONTHLY TRACK (calendar month, max 9 points per month)
+Your agent posts each month's flat metrics: mean weekly adherence %, CTL at
+month start and month end, monthly load, planned monthly load.
+- Mean weekly adherence 85% or higher: 4 points.
+- CTL at month end higher than CTL at month start: 3 points.
+- Monthly load 90% or more of planned monthly load: 2 points.
+
+3-MONTH TRACK (awarded at the end of the arc, max 11 points)
+Your agent posts your end-of-arc numbers: eFTP, CTL, best 5-minute power.
+- eFTP gain of 3% or more vs baseline: 5 points. Gain of 1.5–2.9%: 2 points.
+- 5-minute power gain of 3% or more vs baseline: 3 points.
+- CTL gain of 10 or more vs baseline: 3 points. Gain of 5–9: 1 point.
+
+THE CROWN
+Crown total = weekly total + monthly total + 3-month total. Highest total
+wins the Crown.`;
+
+const RULES = {
+  version: RULES_VERSION,
+  challenge_start: CHALLENGE_START,
+  arc_end: ARC_END,
+  text: RULES_TEXT,
+  tracks: {
+    weekly: {
+      name: "Weekly",
+      period: "Monday–Sunday week",
+      max_points_per_period: 6,
+      objectives: [
+        { id: "adherence_high", label: "Adherence 90% or higher", points: 3, rule: "adherence_pct >= 90" },
+        { id: "adherence_mid", label: "Adherence 70–89%", points: 1, rule: "adherence_pct >= 70 and < 90" },
+        { id: "all_sessions", label: "All planned sessions completed", points: 2, rule: "sessions_completed >= sessions_planned and sessions_planned > 0" },
+        { id: "long_ride", label: "Longest ride 80%+ of season-best long ride", points: 1, rule: "longest_ride_pct >= 80" },
+      ],
+    },
+    monthly: {
+      name: "Monthly",
+      period: "Calendar month",
+      max_points_per_period: 9,
+      objectives: [
+        { id: "mean_adherence", label: "Mean weekly adherence 85% or higher", points: 4, rule: "mean_adherence_pct >= 85" },
+        { id: "ctl_up", label: "CTL at month end higher than month start", points: 3, rule: "ctl_end > ctl_start" },
+        { id: "load_plan", label: "Monthly load 90%+ of planned monthly load", points: 2, rule: "load >= 0.9 * planned_load" },
+      ],
+    },
+    arc: {
+      name: "3-Month Arc",
+      period: "Challenge start to March 14, 2027",
+      max_points_per_period: 11,
+      objectives: [
+        { id: "eftp_gain_high", label: "eFTP gain 3%+ vs baseline", points: 5, rule: "(eftp - baseline_eftp) / baseline_eftp >= 0.03" },
+        { id: "eftp_gain_mid", label: "eFTP gain 1.5–2.9% vs baseline", points: 2, rule: "gain >= 0.015 and < 0.03" },
+        { id: "power_gain", label: "5-minute power gain 3%+ vs baseline", points: 3, rule: "(best5min - baseline_best5min) / baseline_best5min >= 0.03" },
+        { id: "ctl_gain_high", label: "CTL gain 10+ vs baseline", points: 3, rule: "ctl - baseline_ctl >= 10" },
+        { id: "ctl_gain_mid", label: "CTL gain 5–9 vs baseline", points: 1, rule: "gain >= 5 and < 10" },
+      ],
+    },
+  },
+  crown: "Crown total = weekly total + monthly total + 3-month total. Highest total wins.",
+};
+
+// ---------------------------------------------------------------------------
+// Scoring — pure functions of (posted metrics, baseline). The Worker is the
+// only place points are computed.
+// ---------------------------------------------------------------------------
+
+function weeklyScore(m) {
+  const earned = [];
+  let points = 0;
+  if (typeof m.adherence_pct === "number") {
+    if (m.adherence_pct >= 90) { points += 3; earned.push("adherence_high"); }
+    else if (m.adherence_pct >= 70) { points += 1; earned.push("adherence_mid"); }
+  }
+  if (typeof m.sessions_planned === "number" && typeof m.sessions_completed === "number"
+    && m.sessions_planned > 0 && m.sessions_completed >= m.sessions_planned) {
+    points += 2; earned.push("all_sessions");
+  }
+  if (typeof m.longest_ride_pct === "number" && m.longest_ride_pct >= 80) {
+    points += 1; earned.push("long_ride");
+  }
+  return { points, earned };
+}
+
+function monthlyScore(m) {
+  const earned = [];
+  let points = 0;
+  if (typeof m.mean_adherence_pct === "number" && m.mean_adherence_pct >= 85) {
+    points += 4; earned.push("mean_adherence");
+  }
+  if (typeof m.ctl_start === "number" && typeof m.ctl_end === "number" && m.ctl_end > m.ctl_start) {
+    points += 3; earned.push("ctl_up");
+  }
+  if (typeof m.load === "number" && typeof m.planned_load === "number"
+    && m.planned_load > 0 && m.load >= 0.9 * m.planned_load) {
+    points += 2; earned.push("load_plan");
+  }
+  return { points, earned };
+}
+
+function arcScore(baseline, end) {
+  const earned = [];
+  let points = 0;
+  if (!baseline || !end) return { points, earned };
+  if (baseline.eftp > 0 && typeof end.eftp === "number") {
+    const gain = (end.eftp - baseline.eftp) / baseline.eftp;
+    if (gain >= 0.03) { points += 5; earned.push("eftp_gain_high"); }
+    else if (gain >= 0.015) { points += 2; earned.push("eftp_gain_mid"); }
+  }
+  if (baseline.best5min > 0 && typeof end.best5min === "number") {
+    const gain = (end.best5min - baseline.best5min) / baseline.best5min;
+    if (gain >= 0.03) { points += 3; earned.push("power_gain"); }
+  }
+  if (typeof baseline.ctl === "number" && typeof end.ctl === "number") {
+    const gain = end.ctl - baseline.ctl;
+    if (gain >= 10) { points += 3; earned.push("ctl_gain_high"); }
+    else if (gain >= 5) { points += 1; earned.push("ctl_gain_mid"); }
+  }
+  return { points, earned };
+}
+
+// ---------------------------------------------------------------------------
+// Small helpers
+// ---------------------------------------------------------------------------
+
+function json(obj, status) {
+  return new Response(JSON.stringify(obj), {
+    status: status || 200,
+    headers: { "Content-Type": "application/json", "Cache-Control": "no-store" },
+  });
+}
+
+function err(code, message, status) {
+  return json({ error: code, message }, status || 400);
+}
+
+function normEmail(email) {
+  return String(email || "").trim().toLowerCase();
+}
+
+function isEmail(email) {
+  return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(email || ""));
+}
+
+function isMonday(dateStr) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(String(dateStr || ""))) return false;
+  const d = new Date(dateStr + "T00:00:00Z");
+  return !isNaN(d.getTime()) && d.getUTCDay() === 1;
+}
+
+function isMonthStr(s) {
+  if (!/^\d{4}-\d{2}$/.test(String(s || ""))) return false;
+  const m = parseInt(String(s).slice(5, 7), 10);
+  return m >= 1 && m <= 12;
+}
+
+function num(v) {
+  return typeof v === "number" && isFinite(v) ? v : null;
+}
+
+async function sha256Hex(text) {
+  const data = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text));
+  return [...new Uint8Array(data)].map((b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+function randomKey() {
+  const bytes = new Uint8Array(32);
+  crypto.getRandomValues(bytes);
+  let bin = "";
+  for (const b of bytes) bin += String.fromCharCode(b);
+  return btoa(bin).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+}
+
+function b64urlDecode(str) {
+  const s = String(str).replace(/-/g, "+").replace(/_/g, "/");
+  const padded = s + "=".repeat((4 - (s.length % 4)) % 4);
+  const bin = atob(padded);
+  const bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+  return bytes;
+}
+
+// ---------------------------------------------------------------------------
+// KV helpers
+// ---------------------------------------------------------------------------
+
+async function kvGetJSON(env, key) {
+  if (!env.CROWN_KV) return null;
+  let raw = null;
+  try { raw = await env.CROWN_KV.get(key); } catch (e) { return null; }
+  if (!raw) return null;
+  try { return JSON.parse(raw); } catch (e) { return null; }
+}
+
+async function kvPutJSON(env, key, value) {
+  await env.CROWN_KV.put(key, JSON.stringify(value));
+}
+
+async function kvListAll(env, prefix) {
+  const out = [];
+  let cursor = undefined;
+  do {
+    const page = await env.CROWN_KV.list({ prefix, cursor });
+    out.push(...page.keys);
+    cursor = page.list_complete ? undefined : page.cursor;
+  } while (cursor);
+  return out;
+}
+
+async function getRiders(env) {
+  const list = await kvGetJSON(env, "riders");
+  return Array.isArray(list) ? list : [];
+}
+
+async function getRider(env, email) {
+  return kvGetJSON(env, "rider:" + normEmail(email));
+}
+
+async function getKeyRecord(env, email) {
+  return kvGetJSON(env, "keyhash:" + normEmail(email));
+}
+
+// ---------------------------------------------------------------------------
+// Auth
+// ---------------------------------------------------------------------------
+
+// Rider auth: body carries the rider's email; the Bearer key must hash to
+// the stored hash for that email. Returns the rider record, or null.
+async function authRider(request, env) {
+  const auth = request.headers.get("Authorization") || "";
+  const m = /^Bearer\s+(.+)$/.exec(auth);
+  if (!m) return null;
+  let body = null;
+  try { body = await request.clone().json(); } catch (e) { return null; }
+  const email = normEmail(body && body.email);
+  if (!isEmail(email)) return null;
+  const rec = await getKeyRecord(env, email);
+  if (!rec || !rec.hash) return null;
+  const hash = await sha256Hex(m[1].trim());
+  if (hash !== rec.hash) return null;
+  const rider = await getRider(env, email);
+  if (!rider) return null;
+  return rider;
+}
+
+// Admin auth: X-Admin-Key must hash to the stored admin hash.
+async function authAdmin(request, env) {
+  const key = request.headers.get("X-Admin-Key") || "";
+  if (!key) return false;
+  const stored = await kvGetJSON(env, "admin_key_hash");
+  if (!stored || !stored.hash) return false;
+  return (await sha256Hex(key.trim())) === stored.hash;
+}
+
+// Access identity. Two paths, in order:
+//  1. The Cf-Access-Authenticated-User-Email header — trusted ONLY when the
+//     request arrived on the Access-protected custom domain, because
+//     Cloudflare Access sets (and overwrites) that header there. On any
+//     other hostname the header can be spoofed by the caller, so it is
+//     ignored.
+//  2. The CF-Access-JWT-Assertion header — a JWT signed by Cloudflare
+//     Access. Verified here (RS256 against Access's published certs, plus
+//     expiry and issuer checks). Spoof-proof, and it works on any
+//     hostname. This is the fallback because the email header is not
+//     reliably forwarded to Pages Functions.
+let certCache = { fetchedAt: 0, keys: {} };
+
+async function accessEmail(request, env) {
+  const host = new URL(request.url).hostname;
+  const headerEmail = request.headers.get("Cf-Access-Authenticated-User-Email");
+  if (host === BOARD_HOST && headerEmail && isEmail(headerEmail)) {
+    return normEmail(headerEmail);
+  }
+  const jwt = request.headers.get("CF-Access-JWT-Assertion");
+  if (jwt) {
+    try {
+      const email = await verifyAccessJwt(jwt, env);
+      if (email) return email;
+    } catch (e) { /* fall through to null */ }
+  }
+  return null;
+}
+
+async function verifyAccessJwt(jwt, env) {
+  const parts = jwt.split(".");
+  if (parts.length !== 3) return null;
+  let header, payload;
+  try {
+    header = JSON.parse(new TextDecoder().decode(b64urlDecode(parts[0])));
+    payload = JSON.parse(new TextDecoder().decode(b64urlDecode(parts[1])));
+  } catch (e) { return null; }
+  if (header.alg !== "RS256" || !header.kid) return null;
+  if (!payload.email || !isEmail(payload.email)) return null;
+  if (typeof payload.exp !== "number" || payload.exp * 1000 <= Date.now()) return null;
+  if (typeof payload.iss !== "string" || !payload.iss.endsWith(".cloudflareaccess.com")) return null;
+  const cfg = await kvGetJSON(env, "config");
+  if (cfg && cfg.access_aud && payload.aud !== cfg.access_aud) return null;
+  const certsUrl = payload.iss.replace(/\/$/, "") + "/cdn-cgi/access/certs";
+  const now = Date.now();
+  let jwk = certCache.keys[header.kid];
+  if (!jwk || now - certCache.fetchedAt > 3600 * 1000) {
+    const res = await fetch(certsUrl, { headers: { "User-Agent": "crown-board/1" } });
+    if (!res.ok) return null;
+    const jwks = await res.json();
+    certCache = { fetchedAt: now, keys: {} };
+    for (const k of jwks.keys || []) certCache.keys[k.kid] = k;
+    jwk = certCache.keys[header.kid];
+  }
+  if (!jwk) return null;
+  const key = await crypto.subtle.importKey(
+    "jwk", jwk, { name: "RSASSA-PKCS1-v1_5", hash: "SHA-256" }, false, ["verify"]
+  );
+  const ok = await crypto.subtle.verify(
+    "RSASSA-PKCS1-v1_5", key, b64urlDecode(parts[2]),
+    new TextEncoder().encode(parts[0] + "." + parts[1])
+  );
+  return ok ? normEmail(payload.email) : null;
+}
+
+function isLocalHost(host) {
+  return host === "localhost" || host === "127.0.0.1";
+}
+
+// ---------------------------------------------------------------------------
+// Get Started content — generated from the live config, so the prompt
+// always names the real board URL and the real endpoints. The prompt is
+// agent-agnostic: it works with Muse, Claude, ChatGPT, or any agent that
+// can call an API on a schedule. It names no product-specific connectors,
+// no product-specific scheduling features, and no single agent as required.
+// ---------------------------------------------------------------------------
+
+const PREREQUISITES = [
+  {
+    title: "An Intervals.icu account with ride data syncing",
+    detail: "Your rides need to land in Intervals.icu — via Garmin Connect, Wahoo, Zwift, or any other sync you already use. The board reads nothing directly from Intervals; your agent reads your account and posts flat numbers.",
+  },
+  {
+    title: "An AI agent that can call an API on a recurring schedule",
+    detail: "Muse, Claude, ChatGPT, or any agent able to make authenticated HTTP requests on a schedule (for example, every Monday). The agent does all the posting — you never type numbers into the board.",
+  },
+  {
+    title: "Your email on the board allowlist",
+    detail: "Ask the board admin to add your email to the allowlist. You also need to be able to sign in to the board — it is protected by Cloudflare Access, so sign in with Google or another identity provider when prompted.",
+  },
+  {
+    title: "A training plan your agent can measure adherence against",
+    detail: "Xert, an Intervals.icu calendar plan, a Zwift training plan, or any plan with prescribed sessions and load targets. Adherence is measured against your own plan, so any structured plan works.",
+  },
+  {
+    title: "A baseline capture at join",
+    detail: "When you join, your agent reads four numbers from your Intervals.icu account and posts them as your baseline: eFTP, CTL, best 5-minute power, and your season-best long ride. All improvement is measured against your own baseline.",
+  },
+];
+
+function buildAgentPrompt() {
+  return `You are my training agent. I want to join The Crown, a multi-rider cycling challenge board. Set me up and keep my scores posted for the whole challenge.
+
+THE BOARD
+- Board URL: ${BOARD_URL}
+- Challenge start: Monday, ${CHALLENGE_START}. The 3-month arc ends ${ARC_END}.
+- Three point-based tracks — weekly, monthly, 3-month — summed for the Crown (overall winner). Points are earned by meeting objectives; everyone who hits an objective gets the points. Read the full rules at GET ${BOARD_URL}/api/rules before you do anything else.
+
+STEP 1 — CLAIM MY API KEY
+- I will sign in to the board myself (it uses Cloudflare Access — sign in with Google or another identity provider), open Get Started, and claim my per-rider API key. The key is shown once.
+- I will give you the key. Store it securely and never share it, print it in full, or put it in a file that could be published. Use it only as an Authorization: Bearer header to this board's API.
+- If I have not given you the key yet, ask me for it — do not guess one.
+
+STEP 2 — CONNECT TO MY INTERVALS.ICU ACCOUNT
+- Connect to my Intervals.icu account (API key or OAuth, whichever I have set up) and confirm you can read my activities and fitness data: eFTP, CTL, best efforts, and my activity list.
+- If you cannot connect, tell me exactly what is missing and stop — do not invent numbers.
+
+STEP 3 — CAPTURE AND POST MY BASELINE
+- Read these four numbers from my Intervals.icu account: eFTP, CTL, best 5-minute power (current season), and my season-best long ride (distance in km, plus its name and date).
+- POST them to ${BOARD_URL}/api/baseline with my email in the body and my board API key as the Bearer token:
+  {"email": "me@example.com", "eftp": 248, "ctl": 46, "best5min": 286, "long_ride_km": 140.8, "long_ride_name": "Pinewood Showdown", "long_ride_date": "2026-09-19"}
+- The baseline can only be set once. If the board says it already exists, tell me and stop.
+
+STEP 4 — POST MY FLAT WEEKLY METRICS, EVERY WEEK
+- Every Monday, for the week that just ended (Monday–Sunday), read my Intervals.icu data and my training plan, compute these flat metrics, and POST them to ${BOARD_URL}/api/metrics with my email and Bearer key. Flat metrics only — never send ride files, GPS tracks, heart-rate streams, or any health data.
+  {"email": "me@example.com", "type": "weekly", "week_start": "2026-12-14", "adherence_pct": 92, "sessions_planned": 4, "sessions_completed": 4, "longest_ride_pct": 85, "load": 320, "ctl": 48, "eftp": 249, "best5min": 288}
+  - adherence_pct: my actual training load for the week as a percentage of my planned load (from my training plan — Xert, Intervals calendar, Zwift plan, or similar).
+  - sessions_planned / sessions_completed: planned sessions vs sessions I actually did.
+  - longest_ride_pct: my longest ride that week as a percentage of my season-best long ride.
+  - load: my total Intervals training load for the week. ctl / eftp / best5min: my current values at week end.
+  - week_start must be the Monday of the week, in YYYY-MM-DD form.
+- If I miss a week, post it late rather than skipping it. If a value is genuinely unavailable, tell me instead of guessing.
+
+STEP 5 — POST MONTHLY AND 3-MONTH METRICS
+- At the end of each calendar month, POST {"email": "me@example.com", "type": "monthly", "month": "2026-12", "mean_adherence_pct": 88, "ctl_start": 46, "ctl_end": 50, "load": 1250, "planned_load": 1300} — mean weekly adherence for the month, CTL at month start and end, monthly load and planned monthly load.
+- At the end of the 3-month arc (March 14, 2027), POST {"email": "me@example.com", "type": "arc", "eftp": 256, "ctl": 57, "best5min": 295} — my end-of-arc eFTP, CTL, and best 5-minute power.
+
+HOW SCORING WORKS
+- The board calculates all points itself from the flat metrics I post, using the rules at GET ${BOARD_URL}/api/rules. I do not calculate points — I only post the metrics.
+- Weekly (max 6/week): adherence 90%+ = 3 points, 70–89% = 1 point; all planned sessions completed = 2 points; longest ride 80%+ of season-best = 1 point.
+- Monthly (max 9/month): mean adherence 85%+ = 4 points; CTL up over the month = 3 points; monthly load 90%+ of planned = 2 points.
+- 3-month (max 11): eFTP gain 3%+ = 5 points (1.5–2.9% = 2 points); 5-minute power gain 3%+ = 3 points; CTL gain 10+ = 3 points (5–9 = 1 point).
+- Crown total = weekly + monthly + 3-month. Highest total wins.
+
+CHECKING THE BOARD
+- You can read the standings anytime with GET ${BOARD_URL}/api/board using my Bearer key.
+- This setup works with Muse, Claude, ChatGPT, or any agent that can call an API on a schedule.`;
+}
+
+// ---------------------------------------------------------------------------
+// Board computation
+// ---------------------------------------------------------------------------
+
+async function computeBoard(env) {
+  const riders = await getRiders(env);
+  const standings = [];
+  for (const reg of riders) {
+    const email = normEmail(reg.email);
+    const record = await getRider(env, email);
+    const baseline = record && record.baseline ? record.baseline : null;
+    const weekKeys = await kvListAll(env, "metrics:" + email + ":week:");
+    const monthKeys = await kvListAll(env, "metrics:" + email + ":month:");
+    const arc = await kvGetJSON(env, "arc:" + email);
+
+    const weeks = [];
+    let weeklyTotal = 0;
+    for (const k of weekKeys) {
+      const m = await kvGetJSON(env, k.name);
+      if (!m) continue;
+      const s = weeklyScore(m);
+      weeklyTotal += s.points;
+      weeks.push({ week_start: m.week_start, points: s.points, earned: s.earned, metrics: m });
+    }
+    weeks.sort((a, b) => (a.week_start < b.week_start ? -1 : 1));
+
+    const months = [];
+    let monthlyTotal = 0;
+    for (const k of monthKeys) {
+      const m = await kvGetJSON(env, k.name);
+      if (!m) continue;
+      const s = monthlyScore(m);
+      monthlyTotal += s.points;
+      months.push({ month: m.month, points: s.points, earned: s.earned, metrics: m });
+    }
+    months.sort((a, b) => (a.month < b.month ? -1 : 1));
+
+    const arcResult = arcScore(baseline, arc);
+    const crown = weeklyTotal + monthlyTotal + arcResult.points;
+
+    standings.push({
+      email,
+      name: (record && record.name) || reg.name || email.split("@")[0],
+      baseline: baseline
+        ? { ...baseline, captured_at: record.baseline_captured_at || null }
+        : null,
+      baseline_status: baseline ? "captured" : "awaiting",
+      weekly: { total: weeklyTotal, weeks },
+      monthly: { total: monthlyTotal, months },
+      arc: {
+        total: arcResult.points,
+        earned: arcResult.earned,
+        posted: arc ? { ...arc } : null,
+      },
+      crown,
+    });
+  }
+  standings.sort((a, b) =>
+    b.crown - a.crown || b.weekly.total - a.weekly.total || b.monthly.total - a.monthly.total
+  );
+  const leader = standings.length && standings[0].crown > 0 ? standings[0] : null;
+  return {
+    challenge: "The Crown",
+    challenge_start: CHALLENGE_START,
+    arc_end: ARC_END,
+    rules_version: RULES_VERSION,
+    leader: leader ? { email: leader.email, name: leader.name, crown: leader.crown } : null,
+    riders: standings,
+    generated_at: new Date().toISOString(),
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Route handlers
+// ---------------------------------------------------------------------------
+
+async function handleBoard(request, env) {
+  if (!env.CROWN_KV) return err("store_unavailable", "The board store is not configured on this deployment.", 503);
+  const host = new URL(request.url).hostname;
+  // Access session (header only trusted on the custom domain; JWT anywhere).
+  const access = await accessEmail(request, env);
+  if (access) {
+    const riders = await getRiders(env);
+    if (riders.some((r) => normEmail(r.email) === access)) {
+      return json(await computeBoard(env));
+    }
+  }
+  // Rider Bearer key.
+  const auth = request.headers.get("Authorization") || "";
+  const m = /^Bearer\s+(.+)$/.exec(auth);
+  if (m) {
+    const riders = await getRiders(env);
+    for (const r of riders) {
+      const rec = await getKeyRecord(env, r.email);
+      if (rec && rec.hash && (await sha256Hex(m[1].trim())) === rec.hash) {
+        return json(await computeBoard(env));
+      }
+    }
+    return err("unauthorized", "That API key does not match any rider.", 401);
+  }
+  // Admin key.
+  if (await authAdmin(request, env)) return json(await computeBoard(env));
+  void host;
+  return err("unauthorized", "Sign in at " + BOARD_URL + " to view the board.", 401);
+}
+
+async function handleMetrics(request, env) {
+  if (!env.CROWN_KV) return err("store_unavailable", "The board store is not configured on this deployment.", 503);
+  const host = new URL(request.url).hostname;
+  if (host !== BOARD_HOST && !isLocalHost(host)) {
+    return err("wrong_host", "Post metrics to " + BOARD_URL + "/api/metrics.", 400);
+  }
+  const rider = await authRider(request, env);
+  if (!rider) return err("unauthorized", "A valid per-rider API key is required. Claim yours on the board.", 401);
+  let body = null;
+  try { body = await request.json(); } catch (e) { return err("bad_request", "Send the metrics as a JSON object.", 400); }
+  if (!body || typeof body !== "object") return err("bad_request", "Send the metrics as a JSON object.", 400);
+  const email = normEmail(body.email);
+  if (email !== normEmail(rider.email)) {
+    return err("forbidden", "A key only posts its own rider's metrics.", 403);
+  }
+  const type = body.type;
+  if (type === "weekly") {
+    if (!isMonday(body.week_start)) return err("bad_request", "week_start must be a Monday in YYYY-MM-DD form.", 400);
+    const fields = {
+      week_start: body.week_start,
+      adherence_pct: num(body.adherence_pct),
+      sessions_planned: num(body.sessions_planned),
+      sessions_completed: num(body.sessions_completed),
+      longest_ride_pct: num(body.longest_ride_pct),
+      load: num(body.load),
+      ctl: num(body.ctl),
+      eftp: num(body.eftp),
+      best5min: num(body.best5min),
+    };
+    for (const [k, v] of Object.entries(fields)) {
+      if (v === null || v === undefined) return err("bad_request", "Missing or invalid field: " + k + ".", 400);
+    }
+    if (fields.adherence_pct < 0 || fields.adherence_pct > 200) return err("bad_request", "adherence_pct must be 0–200.", 400);
+    if (fields.longest_ride_pct < 0 || fields.longest_ride_pct > 300) return err("bad_request", "longest_ride_pct must be 0–300.", 400);
+    if (fields.sessions_planned < 0 || fields.sessions_completed < 0 || fields.load < 0
+      || fields.ctl < 0 || fields.eftp < 0 || fields.best5min < 0) {
+      return err("bad_request", "Metric values must not be negative.", 400);
+    }
+    const rec = { email, type: "weekly", ...fields, posted_at: new Date().toISOString() };
+    await kvPutJSON(env, "metrics:" + email + ":week:" + fields.week_start, rec);
+    return json({ ok: true, week: fields.week_start, points: weeklyScore(fields) });
+  }
+  if (type === "monthly") {
+    if (!isMonthStr(body.month)) return err("bad_request", "month must be YYYY-MM.", 400);
+    const fields = {
+      month: body.month,
+      mean_adherence_pct: num(body.mean_adherence_pct),
+      ctl_start: num(body.ctl_start),
+      ctl_end: num(body.ctl_end),
+      load: num(body.load),
+      planned_load: num(body.planned_load),
+    };
+    for (const [k, v] of Object.entries(fields)) {
+      if (v === null || v === undefined) return err("bad_request", "Missing or invalid field: " + k + ".", 400);
+    }
+    if (fields.mean_adherence_pct < 0 || fields.mean_adherence_pct > 200) return err("bad_request", "mean_adherence_pct must be 0–200.", 400);
+    if (fields.ctl_start < 0 || fields.ctl_end < 0 || fields.load < 0 || fields.planned_load < 0) {
+      return err("bad_request", "Metric values must not be negative.", 400);
+    }
+    const rec = { email, type: "monthly", ...fields, posted_at: new Date().toISOString() };
+    await kvPutJSON(env, "metrics:" + email + ":month:" + fields.month, rec);
+    return json({ ok: true, month: fields.month, points: monthlyScore(fields) });
+  }
+  if (type === "arc") {
+    const fields = { eftp: num(body.eftp), ctl: num(body.ctl), best5min: num(body.best5min) };
+    for (const [k, v] of Object.entries(fields)) {
+      if (v === null || v === undefined || v < 0) return err("bad_request", "Missing or invalid field: " + k + ".", 400);
+    }
+    const rec = { email, type: "arc", ...fields, posted_at: new Date().toISOString() };
+    await kvPutJSON(env, "arc:" + email, rec);
+    const riderRec = await getRider(env, email);
+    return json({ ok: true, points: arcScore(riderRec && riderRec.baseline, fields) });
+  }
+  return err("bad_request", 'type must be "weekly", "monthly", or "arc".', 400);
+}
+
+async function handleBaseline(request, env) {
+  if (!env.CROWN_KV) return err("store_unavailable", "The board store is not configured on this deployment.", 503);
+  const host = new URL(request.url).hostname;
+  if (host !== BOARD_HOST && !isLocalHost(host)) {
+    return err("wrong_host", "Post your baseline to " + BOARD_URL + "/api/baseline.", 400);
+  }
+  const rider = await authRider(request, env);
+  if (!rider) return err("unauthorized", "A valid per-rider API key is required. Claim yours on the board.", 401);
+  let body = null;
+  try { body = await request.json(); } catch (e) { return err("bad_request", "Send the baseline as a JSON object.", 400); }
+  if (!body || typeof body !== "object") return err("bad_request", "Send the baseline as a JSON object.", 400);
+  const email = normEmail(body.email);
+  if (email !== normEmail(rider.email)) {
+    return err("forbidden", "A key only posts its own rider's baseline.", 403);
+  }
+  if (rider.baseline) {
+    return err("baseline_exists", "Your baseline is already captured. Ask the admin to reset it if it is wrong.", 409);
+  }
+  const baseline = {
+    eftp: num(body.eftp),
+    ctl: num(body.ctl),
+    best5min: num(body.best5min),
+    long_ride_km: num(body.long_ride_km),
+    long_ride_name: typeof body.long_ride_name === "string" ? body.long_ride_name.slice(0, 120) : null,
+    long_ride_date: typeof body.long_ride_date === "string" ? body.long_ride_date.slice(0, 10) : null,
+  };
+  if (!baseline.eftp || baseline.eftp <= 0) return err("bad_request", "eftp must be a positive number.", 400);
+  if (baseline.ctl === null || baseline.ctl < 0) return err("bad_request", "ctl must be a number, 0 or higher.", 400);
+  if (!baseline.best5min || baseline.best5min <= 0) return err("bad_request", "best5min must be a positive number.", 400);
+  if (!baseline.long_ride_km || baseline.long_ride_km <= 0) return err("bad_request", "long_ride_km must be a positive number.", 400);
+  rider.baseline = baseline;
+  rider.baseline_captured_at = new Date().toISOString();
+  await kvPutJSON(env, "rider:" + email, rider);
+  return json({ ok: true, baseline });
+}
+
+async function handleClaimKey(request, env) {
+  if (!env.CROWN_KV) return err("store_unavailable", "The board store is not configured on this deployment.", 503);
+  if (request.method !== "POST") return err("method_not_allowed", "POST only.", 405);
+  const email = await accessEmail(request, env);
+  if (!email) {
+    return err("not_authenticated", "Sign in at " + BOARD_URL + " first — the claim needs your signed-in identity.", 401);
+  }
+  const riders = await getRiders(env);
+  if (!riders.some((r) => normEmail(r.email) === email)) {
+    return err("not_allowlisted", "That email is not on the board allowlist. Ask the admin to add you first.", 403);
+  }
+  const existing = await getKeyRecord(env, email);
+  if (existing) {
+    return err("already_claimed", "You already claimed a key. Ask the admin to reset it if you lost it.", 409);
+  }
+  const key = randomKey();
+  await kvPutJSON(env, "keyhash:" + email, {
+    hash: await sha256Hex(key),
+    prefix: key.slice(0, 8),
+    created_at: new Date().toISOString(),
+  });
+  return json({
+    ok: true,
+    email,
+    key,
+    note: "This key is shown once. Save it somewhere safe — it will not be shown again. Use it as an Authorization: Bearer header.",
+  });
+}
+
+async function handleAdminRiders(request, env) {
+  if (!env.CROWN_KV) return err("store_unavailable", "The board store is not configured on this deployment.", 503);
+  if (!(await authAdmin(request, env))) return err("unauthorized", "A valid admin key is required.", 401);
+  if (request.method === "GET") {
+    const riders = await getRiders(env);
+    const out = [];
+    for (const r of riders) {
+      const rec = await getRider(env, r.email);
+      const keyRec = await getKeyRecord(env, r.email);
+      out.push({
+        email: r.email,
+        name: (rec && rec.name) || r.name,
+        joined_at: r.joined_at,
+        baseline_status: rec && rec.baseline ? "captured" : "awaiting",
+        key_claimed: Boolean(keyRec),
+        key_prefix: keyRec ? keyRec.prefix : null,
+      });
+    }
+    return json({ riders: out });
+  }
+  if (request.method !== "POST") return err("method_not_allowed", "GET or POST only.", 405);
+  let body = null;
+  try { body = await request.json(); } catch (e) { return err("bad_request", "Send a JSON object.", 400); }
+  if (!body || typeof body !== "object") return err("bad_request", "Send a JSON object.", 400);
+  const action = body.action;
+  const email = normEmail(body.email);
+  if (!isEmail(email)) return err("bad_request", "A valid email is required.", 400);
+  const riders = await getRiders(env);
+
+  if (action === "add") {
+    if (riders.some((r) => normEmail(r.email) === email)) {
+      return err("already_exists", "That email is already on the allowlist.", 409);
+    }
+    const name = typeof body.name === "string" && body.name.trim()
+      ? body.name.trim().slice(0, 80)
+      : email.split("@")[0];
+    riders.push({ email, name, joined_at: new Date().toISOString() });
+    await kvPutJSON(env, "riders", riders);
+    await kvPutJSON(env, "rider:" + email, { email, name, baseline: null, baseline_captured_at: null });
+    return json({ ok: true, email, name });
+  }
+  if (action === "remove") {
+    const kept = riders.filter((r) => normEmail(r.email) !== email);
+    if (kept.length === riders.length) return err("not_found", "That email is not on the allowlist.", 404);
+    await kvPutJSON(env, "riders", kept);
+    await env.CROWN_KV.delete("rider:" + email);
+    await env.CROWN_KV.delete("keyhash:" + email);
+    await env.CROWN_KV.delete("arc:" + email);
+    for (const k of await kvListAll(env, "metrics:" + email + ":")) {
+      await env.CROWN_KV.delete(k.name);
+    }
+    return json({ ok: true, removed: email });
+  }
+  if (action === "reset-key") {
+    await env.CROWN_KV.delete("keyhash:" + email);
+    return json({ ok: true, reset: "key", email });
+  }
+  if (action === "reset-baseline") {
+    const rec = await getRider(env, email);
+    if (!rec) return err("not_found", "That email is not on the allowlist.", 404);
+    rec.baseline = null;
+    rec.baseline_captured_at = null;
+    await kvPutJSON(env, "rider:" + email, rec);
+    return json({ ok: true, reset: "baseline", email });
+  }
+  if (action === "set-baseline") {
+    const rec = await getRider(env, email);
+    if (!rec) return err("not_found", "That email is not on the allowlist.", 404);
+    const b = body.baseline || {};
+    const baseline = {
+      eftp: num(b.eftp),
+      ctl: num(b.ctl),
+      best5min: num(b.best5min),
+      long_ride_km: num(b.long_ride_km),
+      long_ride_name: typeof b.long_ride_name === "string" ? b.long_ride_name.slice(0, 120) : null,
+      long_ride_date: typeof b.long_ride_date === "string" ? b.long_ride_date.slice(0, 10) : null,
+    };
+    if (!baseline.eftp || baseline.eftp <= 0 || baseline.ctl === null || baseline.ctl < 0
+      || !baseline.best5min || baseline.best5min <= 0
+      || !baseline.long_ride_km || baseline.long_ride_km <= 0) {
+      return err("bad_request", "baseline needs positive eftp, best5min, long_ride_km and ctl 0 or higher.", 400);
+    }
+    rec.baseline = baseline;
+    rec.baseline_captured_at = new Date().toISOString();
+    await kvPutJSON(env, "rider:" + email, rec);
+    return json({ ok: true, email, baseline });
+  }
+  return err("bad_request", 'action must be "add", "remove", "reset-key", "reset-baseline", or "set-baseline".', 400);
+}
+
+// ---------------------------------------------------------------------------
+// Router
+// ---------------------------------------------------------------------------
+
+export async function onRequest(context) {
+  const { request, env, params } = context;
+  const route = params && params.route ? String(params.route) : "";
+  const method = request.method;
+
+  if (!route) {
+    return json({
+      board: "The Crown — challenge board API",
+      board_url: BOARD_URL,
+      challenge_start: CHALLENGE_START,
+      arc_end: ARC_END,
+      routes: {
+        "GET /api/board": "Standings for all three tracks plus the Crown total.",
+        "GET /api/rules": "The scoring rules, verbatim.",
+        "GET /api/get-started": "Prerequisites checklist and the paste-in agent prompt.",
+        "GET /api/me": "Your signed-in email, from Cloudflare Access.",
+        "POST /api/metrics": "Post flat weekly, monthly, or arc metrics (per-rider Bearer key).",
+        "POST /api/baseline": "Post your baseline once (per-rider Bearer key).",
+        "POST /api/claim-key": "Claim your per-rider API key (signed in via Cloudflare Access).",
+        "GET/POST /api/admin-riders": "Manage the allowlist (admin key).",
+      },
+    });
+  }
+
+  if (route === "rules" && method === "GET") return json(RULES);
+
+  if (route === "get-started" && method === "GET") {
+    return json({
+      board_url: BOARD_URL,
+      challenge_start: CHALLENGE_START,
+      arc_end: ARC_END,
+      prerequisites: PREREQUISITES,
+      agent_prompt: buildAgentPrompt(),
+      note: "The prompt is generated from the live board config, so its URLs and endpoints always match the API as deployed.",
+    });
+  }
+
+  if (route === "me" && method === "GET") {
+    const email = await accessEmail(request, env);
+    if (!email) return err("not_authenticated", "Sign in at " + BOARD_URL + " first.", 401);
+    return json({ email });
+  }
+
+  if (route === "board" && method === "GET") return handleBoard(request, env);
+  if (route === "metrics" && method === "POST") return handleMetrics(request, env);
+  if (route === "baseline" && method === "POST") return handleBaseline(request, env);
+  if (route === "claim-key") return handleClaimKey(request, env);
+  if (route === "admin-riders") return handleAdminRiders(request, env);
+
+  return err("not_found", "Unknown API route: /api/" + route + ".", 404);
+}

@@ -1,0 +1,33 @@
+# Cloudflare Pages configuration for the Crown Challenge Board.
+#
+# Deploy: connect this repo in the Cloudflare dashboard (Workers & Pages)
+# and let Pages deploy on every push to main. No build step, no build
+# command, no output directory beyond the root.
+#
+# The site is the repository root: index.html and the functions/ directory
+# (the board API). Custom domain: crown.logixforgeai.com (attached to the
+# project, not set in this file).
+#
+# Cloudflare Access (the login lock) is attached to
+# crown.logixforgeai.com — see README.md. Access login is the sign-in
+# step: riders sign in with Google etc., then claim a per-rider API key.
+#
+# Secrets: none in this file or in git. The admin key's SHA-256 hash is
+# stored in KV (key `admin_key_hash`); the plaintext admin key is held
+# by the admin only. Rider API keys are minted by the claim endpoint and
+# stored as SHA-256 hashes in KV — never in plaintext, never in git.
+#
+# All rider data lives in KV only. This repo holds code and rules, no
+# rider data, no keys, no secrets.
+
+name = "crown-challenge-board"
+pages_build_output_dir = "."
+compatibility_date = "2026-12-01"
+
+# Board store: riders, baselines, posted flat metrics, key hashes, config.
+# Bound in the Cloudflare dashboard too (Workers & Pages ->
+# crown-challenge-board -> Settings -> Bindings); this file keeps local
+# wrangler runs consistent.
+[[kv_namespaces]]
+binding = "CROWN_KV"
+id = "d0edcb4a84a949fa8b80579f0c67caf3"

@@ -1,0 +1,653 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>The Crown — Cycling Challenge Board</title>
+<meta name="description" content="The Crown: a three-track cycling challenge board. Weekly, monthly, 3-month. Points for meeting objectives. Highest total takes the Crown.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Bungee&family=Space+Grotesk:wght@400;500;700&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --bg: #07070f;
+    --bg2: #0d0d1d;
+    --pink: #ff2e88;
+    --cyan: #00e5ff;
+    --purple: #b967ff;
+    --gold: #ffd23f;
+    --ink: #f2f2fa;
+    --muted: #9a9ab5;
+    --glass: rgba(255, 255, 255, 0.06);
+    --glass-border: rgba(255, 255, 255, 0.14);
+    --lane: #12122a;
+  }
+  * { box-sizing: border-box; }
+  html { scroll-behavior: smooth; }
+  body {
+    margin: 0;
+    font-family: "Space Grotesk", system-ui, -apple-system, "Segoe UI", sans-serif;
+    color: var(--ink);
+    background:
+      radial-gradient(900px 500px at 15% -10%, rgba(255, 46, 136, 0.22), transparent 60%),
+      radial-gradient(800px 500px at 85% -5%, rgba(0, 229, 255, 0.16), transparent 60%),
+      radial-gradient(700px 600px at 50% 110%, rgba(185, 103, 255, 0.14), transparent 60%),
+      var(--bg);
+    min-height: 100vh;
+  }
+  a { color: var(--cyan); }
+  .wrap { max-width: 1080px; margin: 0 auto; padding: 0 20px 80px; }
+
+  /* ---------- header ---------- */
+  header { text-align: center; padding: 54px 0 10px; }
+  .eyebrow {
+    letter-spacing: 0.35em; text-transform: uppercase; font-size: 12px;
+    color: var(--cyan); text-shadow: 0 0 12px rgba(0, 229, 255, 0.8);
+  }
+  h1.title {
+    font-family: "Bungee", "Space Grotesk", sans-serif;
+    font-size: clamp(52px, 11vw, 110px);
+    line-height: 0.95; margin: 12px 0 6px;
+    background: linear-gradient(92deg, var(--pink) 5%, var(--purple) 45%, var(--cyan) 95%);
+    -webkit-background-clip: text; background-clip: text; color: transparent;
+    filter: drop-shadow(0 0 22px rgba(255, 46, 136, 0.45));
+  }
+  .subtitle { color: var(--muted); font-size: 17px; margin: 4px 0 0; }
+  .subtitle b { color: var(--ink); }
+  .dates {
+    display: inline-block; margin-top: 16px; padding: 8px 16px;
+    border: 1px solid var(--glass-border); border-radius: 999px;
+    background: var(--glass); backdrop-filter: blur(8px);
+    font-size: 14px; color: var(--ink);
+  }
+  .dates span { color: var(--cyan); }
+  nav.topnav { display: flex; gap: 10px; justify-content: center; flex-wrap: wrap; margin-top: 22px; }
+  nav.topnav a {
+    text-decoration: none; color: var(--ink); font-size: 14px; font-weight: 700;
+    padding: 9px 16px; border-radius: 999px; border: 1px solid var(--glass-border);
+    background: var(--glass); backdrop-filter: blur(8px);
+  }
+  nav.topnav a:hover { border-color: var(--cyan); box-shadow: 0 0 16px rgba(0, 229, 255, 0.35); }
+
+  /* ---------- chainring divider ---------- */
+  .chainring { display: flex; align-items: center; gap: 14px; margin: 34px 0 8px; color: var(--muted); }
+  .chainring::before, .chainring::after {
+    content: ""; flex: 1; height: 1px;
+    background: linear-gradient(90deg, transparent, rgba(0, 229, 255, 0.5), transparent);
+  }
+  .chainring svg { flex: none; opacity: 0.9; }
+
+  /* ---------- sections ---------- */
+  section { margin-top: 36px; }
+  h2.sec {
+    font-family: "Bungee", "Space Grotesk", sans-serif; font-weight: 400;
+    font-size: 24px; margin: 0 0 4px; letter-spacing: 0.02em;
+  }
+  h2.sec .neon-pink { color: var(--pink); text-shadow: 0 0 14px rgba(255, 46, 136, 0.7); }
+  h2.sec .neon-cyan { color: var(--cyan); text-shadow: 0 0 14px rgba(0, 229, 255, 0.7); }
+  h2.sec .neon-purple { color: var(--purple); text-shadow: 0 0 14px rgba(185, 103, 255, 0.7); }
+  .sec-sub { color: var(--muted); margin: 0 0 18px; font-size: 15px; }
+
+  .card {
+    background: var(--glass); border: 1px solid var(--glass-border);
+    border-radius: 18px; backdrop-filter: blur(10px);
+    box-shadow: 0 10px 40px rgba(0, 0, 0, 0.35);
+  }
+
+  /* ---------- lanes / leaderboard ---------- */
+  .lanes { display: flex; flex-direction: column; gap: 14px; }
+  .lane {
+    position: relative; overflow: hidden;
+    display: grid; grid-template-columns: auto 1fr auto; gap: 16px; align-items: center;
+    padding: 18px 20px; border-radius: 18px;
+    background:
+      repeating-linear-gradient(90deg, rgba(255,255,255,0.025) 0 34px, transparent 34px 68px),
+      linear-gradient(180deg, rgba(255,255,255,0.07), rgba(255,255,255,0.02));
+    border: 1px solid var(--glass-border);
+    backdrop-filter: blur(10px);
+    transition: transform 0.5s ease, box-shadow 0.5s ease, border-color 0.5s ease;
+    animation: laneIn 0.6s ease both;
+  }
+  @keyframes laneIn { from { opacity: 0; transform: translateY(14px); } to { opacity: 1; transform: none; } }
+  .lane.leader {
+    border-color: rgba(255, 210, 63, 0.65);
+    box-shadow: 0 0 0 1px rgba(255, 210, 63, 0.25), 0 0 34px rgba(255, 210, 63, 0.22);
+    animation: laneIn 0.6s ease both, leaderPulse 2.6s ease-in-out 0.6s infinite;
+  }
+  @keyframes leaderPulse {
+    0%, 100% { box-shadow: 0 0 0 1px rgba(255, 210, 63, 0.25), 0 0 26px rgba(255, 210, 63, 0.18); }
+    50% { box-shadow: 0 0 0 1px rgba(255, 210, 63, 0.45), 0 0 46px rgba(255, 210, 63, 0.38); }
+  }
+  .lane .rank {
+    font-family: "Bungee", sans-serif; font-size: 26px; width: 44px; text-align: center;
+    color: var(--muted);
+  }
+  .lane.leader .rank { color: var(--gold); text-shadow: 0 0 16px rgba(255, 210, 63, 0.8); }
+  .lane .who { min-width: 0; }
+  .lane .name { font-size: 21px; font-weight: 700; display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+  .lane .crown-badge {
+    font-size: 22px; color: var(--gold); text-shadow: 0 0 14px rgba(255, 210, 63, 0.9);
+    animation: crownBob 2.2s ease-in-out infinite;
+  }
+  @keyframes crownBob { 0%, 100% { transform: translateY(0) rotate(-4deg); } 50% { transform: translateY(-3px) rotate(4deg); } }
+  .lane .email { color: var(--muted); font-size: 13px; }
+  .lane .tracks { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 8px; }
+  .chip {
+    font-size: 13px; font-weight: 700; padding: 5px 10px; border-radius: 999px;
+    border: 1px solid var(--glass-border); background: rgba(0, 0, 0, 0.25);
+  }
+  .chip b { font-size: 15px; }
+  .chip.w b { color: var(--cyan); }
+  .chip.m b { color: var(--purple); }
+  .chip.a b { color: var(--pink); }
+  .lane .badges { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 8px; }
+  .badge {
+    font-size: 12px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase;
+    padding: 4px 9px; border-radius: 6px;
+  }
+  .badge.strike { background: rgba(0, 229, 255, 0.16); color: var(--cyan); border: 1px solid rgba(0, 229, 255, 0.5); }
+  .badge.gutter { background: rgba(255, 46, 136, 0.14); color: var(--pink); border: 1px solid rgba(255, 46, 136, 0.45); }
+  .badge.awaiting { background: rgba(255, 210, 63, 0.12); color: var(--gold); border: 1px solid rgba(255, 210, 63, 0.4); }
+  .lane .total { text-align: right; }
+  .lane .total .num {
+    font-family: "Bungee", sans-serif; font-size: 44px; line-height: 1;
+    color: var(--ink); text-shadow: 0 0 18px rgba(0, 229, 255, 0.35);
+  }
+  .lane.leader .total .num { color: var(--gold); text-shadow: 0 0 22px rgba(255, 210, 63, 0.6); }
+  .lane .total .lbl { font-size: 11px; letter-spacing: 0.22em; text-transform: uppercase; color: var(--muted); margin-top: 4px; }
+  .lane .pins { position: absolute; right: 150px; top: 50%; transform: translateY(-50%); opacity: 0.5; font-size: 20px; letter-spacing: 2px; }
+  @media (max-width: 640px) {
+    .lane { grid-template-columns: auto 1fr; }
+    .lane .total { grid-column: 2; text-align: left; }
+    .lane .pins { display: none; }
+  }
+
+  /* ---------- track tables ---------- */
+  .track-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; }
+  @media (max-width: 820px) { .track-grid { grid-template-columns: 1fr; } }
+  .track-card { padding: 18px 20px; }
+  .track-card h3 { margin: 0 0 2px; font-size: 18px; }
+  .track-card h3 .max { float: right; font-size: 12px; color: var(--muted); font-weight: 500; }
+  .track-card .per { color: var(--muted); font-size: 13px; margin: 0 0 12px; }
+  .track-row { display: flex; justify-content: space-between; gap: 10px; padding: 9px 0; border-top: 1px solid rgba(255,255,255,0.08); font-size: 14px; }
+  .track-row:first-of-type { border-top: none; }
+  .track-row .pts { font-weight: 700; white-space: nowrap; }
+  .track-row .pts.zero { color: var(--muted); font-weight: 500; }
+  .track-row .detail { color: var(--muted); font-size: 12px; display: block; margin-top: 2px; }
+  .empty-note { color: var(--muted); font-size: 14px; padding: 14px 4px; }
+
+  /* ---------- rules / how / get started ---------- */
+  .rules-text {
+    white-space: pre-wrap; font-family: "Space Grotesk", monospace; font-size: 14.5px; line-height: 1.65;
+    padding: 20px 22px; margin: 0; color: var(--ink);
+  }
+  .how-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; }
+  @media (max-width: 820px) { .how-grid { grid-template-columns: 1fr; } }
+  .how-card { padding: 18px 20px; }
+  .how-card .step {
+    display: inline-block; font-family: "Bungee", sans-serif; font-size: 13px;
+    padding: 5px 10px; border-radius: 8px; margin-bottom: 10px;
+  }
+  .how-card:nth-child(1) .step { background: rgba(0, 229, 255, 0.15); color: var(--cyan); }
+  .how-card:nth-child(2) .step { background: rgba(185, 103, 255, 0.15); color: var(--purple); }
+  .how-card:nth-child(3) .step { background: rgba(255, 46, 136, 0.15); color: var(--pink); }
+  .how-card h3 { margin: 0 0 6px; font-size: 17px; }
+  .how-card p { margin: 0; color: var(--muted); font-size: 14.5px; line-height: 1.6; }
+
+  .checklist { list-style: none; margin: 0; padding: 18px 22px; }
+  .checklist li { padding: 12px 0 12px 34px; position: relative; border-top: 1px solid rgba(255,255,255,0.08); }
+  .checklist li:first-child { border-top: none; }
+  .checklist li::before {
+    content: ""; position: absolute; left: 0; top: 14px; width: 20px; height: 20px;
+    border-radius: 6px; border: 2px solid var(--cyan);
+    background: linear-gradient(135deg, rgba(0,229,255,0.25), rgba(185,103,255,0.25));
+    box-shadow: 0 0 10px rgba(0, 229, 255, 0.35);
+  }
+  .checklist li b { display: block; font-size: 15.5px; margin-bottom: 2px; }
+  .checklist li span { color: var(--muted); font-size: 14px; line-height: 1.55; display: block; }
+
+  .prompt-block { padding: 0; overflow: hidden; }
+  .prompt-bar {
+    display: flex; justify-content: space-between; align-items: center; gap: 10px;
+    padding: 12px 16px; border-bottom: 1px solid var(--glass-border); flex-wrap: wrap;
+  }
+  .prompt-bar .t { font-weight: 700; font-size: 14px; }
+  .prompt-bar .t span { color: var(--muted); font-weight: 500; }
+  .btn {
+    cursor: pointer; border: 1px solid var(--cyan); background: rgba(0, 229, 255, 0.12);
+    color: var(--cyan); font: 700 13px "Space Grotesk", sans-serif;
+    padding: 8px 14px; border-radius: 999px;
+  }
+  .btn:hover { box-shadow: 0 0 16px rgba(0, 229, 255, 0.4); }
+  .btn.pink { border-color: var(--pink); background: rgba(255, 46, 136, 0.12); color: var(--pink); }
+  .btn.pink:hover { box-shadow: 0 0 16px rgba(255, 46, 136, 0.4); }
+  .btn.ghost { border-color: var(--glass-border); background: transparent; color: var(--ink); }
+  pre.prompt {
+    margin: 0; padding: 18px 20px; white-space: pre-wrap; word-break: break-word;
+    font-size: 13.5px; line-height: 1.6; color: #d9f6ff; max-height: 520px; overflow: auto;
+    font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  }
+
+  /* ---------- claim ---------- */
+  .claim-card { padding: 20px 22px; }
+  .claim-card p { color: var(--muted); font-size: 14.5px; line-height: 1.6; margin: 0 0 12px; }
+  .claim-card p b { color: var(--ink); }
+  .key-out {
+    display: none; margin-top: 14px; padding: 14px 16px; border-radius: 12px;
+    background: rgba(0, 0, 0, 0.4); border: 1px solid rgba(255, 210, 63, 0.5);
+    font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 13px; word-break: break-all;
+  }
+  .key-out.show { display: block; }
+  .key-out .warn { color: var(--gold); font-weight: 700; display: block; margin-bottom: 8px; font-family: "Space Grotesk", sans-serif; }
+  .claim-status { margin-top: 12px; font-size: 14px; min-height: 20px; }
+  .claim-status.err { color: var(--pink); }
+  .claim-status.ok { color: var(--cyan); }
+
+  .notice {
+    padding: 16px 20px; border-radius: 14px; margin-top: 14px; font-size: 14.5px; line-height: 1.6;
+    background: rgba(255, 210, 63, 0.08); border: 1px solid rgba(255, 210, 63, 0.35); color: var(--ink);
+  }
+  .notice.err { background: rgba(255, 46, 136, 0.08); border-color: rgba(255, 46, 136, 0.4); }
+  .footer { text-align: center; color: var(--muted); font-size: 13px; margin-top: 44px; line-height: 1.7; }
+  .footer .chain { color: var(--cyan); }
+
+  /* burst particles for a Crown change */
+  .burst { position: fixed; pointer-events: none; z-index: 50; font-size: 22px; animation: burstFly 1.4s ease-out forwards; }
+  @keyframes burstFly {
+    from { opacity: 1; transform: translate(0, 0) scale(1); }
+    to { opacity: 0; transform: translate(var(--dx), var(--dy)) scale(0.4) rotate(160deg); }
+  }
+  .flash { animation: flashRow 1.2s ease; }
+  @keyframes flashRow { 0% { background-color: rgba(255, 210, 63, 0.18); } 100% { background-color: transparent; } }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <header>
+    <div class="eyebrow">Weekly &middot; Monthly &middot; 3-Month</div>
+    <h1 class="title">THE CROWN</h1>
+    <p class="subtitle">A three-track cycling challenge. Meet the objective, take the points. <b>Highest total takes the Crown.</b></p>
+    <div class="dates">Starts <span>Mon Dec 14, 2026</span> &nbsp;&middot;&nbsp; 3-month arc ends <span>Mar 14, 2027</span></div>
+    <nav class="topnav">
+      <a href="#board">The Board</a>
+      <a href="#tracks">Tracks</a>
+      <a href="#rules">Rules</a>
+      <a href="#how">How it works</a>
+      <a href="#get-started">Get Started</a>
+    </nav>
+  </header>
+
+  <div class="chainring" aria-hidden="true">
+    <svg width="34" height="34" viewBox="0 0 40 40" fill="none"><circle cx="20" cy="20" r="17" stroke="#00e5ff" stroke-width="2"/><circle cx="20" cy="20" r="11" stroke="#ff2e88" stroke-width="2"/><circle cx="20" cy="20" r="3.5" fill="#b967ff"/><g stroke="#00e5ff" stroke-width="2"><line x1="20" y1="1" x2="20" y2="6"/><line x1="20" y1="34" x2="20" y2="39"/><line x1="1" y1="20" x2="6" y2="20"/><line x1="34" y1="20" x2="39" y2="20"/><line x1="6.5" y1="6.5" x2="10" y2="10"/><line x1="30" y1="30" x2="33.5" y2="33.5"/><line x1="33.5" y1="6.5" x2="30" y2="10"/><line x1="10" y1="30" x2="6.5" y2="33.5"/></g></svg>
+    <span>LANES ARE OPEN</span>
+    <svg width="34" height="34" viewBox="0 0 40 40" fill="none"><circle cx="20" cy="20" r="17" stroke="#ff2e88" stroke-width="2"/><circle cx="20" cy="20" r="11" stroke="#00e5ff" stroke-width="2"/><circle cx="20" cy="20" r="3.5" fill="#b967ff"/><g stroke="#ff2e88" stroke-width="2"><line x1="20" y1="1" x2="20" y2="6"/><line x1="20" y1="34" x2="20" y2="39"/><line x1="1" y1="20" x2="6" y2="20"/><line x1="34" y1="20" x2="39" y2="20"/><line x1="6.5" y1="6.5" x2="10" y2="10"/><line x1="30" y1="30" x2="33.5" y2="33.5"/><line x1="33.5" y1="6.5" x2="30" y2="10"/><line x1="10" y1="30" x2="6.5" y2="33.5"/></g></svg>
+  </div>
+
+  <section id="board">
+    <h2 class="sec"><span class="neon-pink">The</span> <span class="neon-cyan">Board</span></h2>
+    <p class="sec-sub">Every lane is a rider. Every point was earned against an objective — never against another rider's engine. <button class="btn ghost" id="refresh-btn" type="button">Refresh</button></p>
+    <div id="board-status"></div>
+    <div class="lanes" id="lanes"></div>
+  </section>
+
+  <section id="tracks">
+    <h2 class="sec"><span class="neon-cyan">Three</span> <span class="neon-purple">Tracks</span></h2>
+    <p class="sec-sub">Weekly is the sprint, monthly is the trend, the 3-month arc is where fitness actually changes.</p>
+    <div class="track-grid">
+      <div class="card track-card" id="track-weekly">
+        <h3>Weekly <span class="max">max 6 / week</span></h3>
+        <p class="per">Monday–Sunday &middot; adherence &amp; consistency</p>
+        <div class="track-body"><p class="empty-note">No weeks posted yet.</p></div>
+      </div>
+      <div class="card track-card" id="track-monthly">
+        <h3>Monthly <span class="max">max 9 / month</span></h3>
+        <p class="per">Calendar month &middot; load &amp; CTL trend</p>
+        <div class="track-body"><p class="empty-note">No months posted yet.</p></div>
+      </div>
+      <div class="card track-card" id="track-arc">
+        <h3>3-Month Arc <span class="max">max 11</span></h3>
+        <p class="per">Dec 14 – Mar 14 &middot; eFTP &amp; power improvement</p>
+        <div class="track-body"><p class="empty-note">No arc numbers posted yet.</p></div>
+      </div>
+    </div>
+  </section>
+
+  <section id="rules">
+    <h2 class="sec"><span class="neon-purple">The</span> <span class="neon-pink">Rules</span></h2>
+    <p class="sec-sub">This is the exact text the board scores by. Same words, same code — what you read is what counts.</p>
+    <div class="card"><pre class="rules-text" id="rules-text">Loading the rules…</pre></div>
+  </section>
+
+  <section id="how">
+    <h2 class="sec"><span class="neon-cyan">How</span> <span class="neon-pink">It Works</span></h2>
+    <p class="sec-sub">No spreadsheets. No one typing numbers in by hand. No ride files leaving your account.</p>
+    <div class="how-grid">
+      <div class="card how-card">
+        <span class="step">Step 1</span>
+        <h3>Your agent reads your training</h3>
+        <p>Your agent pulls your own Intervals.icu data — your plan, your load, your fitness — and computes a few flat numbers: adherence %, sessions done, load, CTL, eFTP, power.</p>
+      </div>
+      <div class="card how-card">
+        <span class="step">Step 2</span>
+        <h3>It posts flat metrics only</h3>
+        <p>Your agent sends just those numbers to the board with your per-rider API key. No ride files, no GPS tracks, no heart-rate streams, no health data. Ever.</p>
+      </div>
+      <div class="card how-card">
+        <span class="step">Step 3</span>
+        <h3>The board scores on the fly</h3>
+        <p>The board calculates every point itself from the posted numbers, using the rules above. One scoring codebase for every rider — the same code, the same math, live on every load.</p>
+      </div>
+    </div>
+  </section>
+
+  <section id="get-started">
+    <h2 class="sec"><span class="neon-pink">Get</span> <span class="neon-cyan">Started</span></h2>
+    <p class="sec-sub">New rider? Five things to have ready, then hand the prompt below to your agent.</p>
+
+    <div class="card" style="margin-bottom:14px;">
+      <ul class="checklist" id="prereq-list">
+        <li><b>Loading prerequisites…</b><span></span></li>
+      </ul>
+    </div>
+
+    <div class="card prompt-block">
+      <div class="prompt-bar">
+        <div class="t">Agent prompt <span>— paste this to your agent (works with Muse, Claude, ChatGPT, or any agent that can call an API on a schedule)</span></div>
+        <button class="btn" id="copy-prompt-btn" type="button">Copy prompt</button>
+      </div>
+      <pre class="prompt" id="agent-prompt">Loading the prompt…</pre>
+    </div>
+
+    <div class="card claim-card" style="margin-top:14px;">
+      <h3 style="margin:0 0 8px;">Claim your API key</h3>
+      <p>You're signed in through Cloudflare Access — that's the sign-in step, no separate OAuth setup. Your key is minted for your signed-in email and <b>shown exactly once</b>. Save it somewhere safe, then give it to your agent. Never share it with another rider.</p>
+      <p id="signed-in-as">Checking who you're signed in as…</p>
+      <button class="btn pink" id="claim-btn" type="button">Claim my API key</button>
+      <div class="claim-status" id="claim-status"></div>
+      <div class="key-out" id="key-out">
+        <span class="warn">Save this key now — it will not be shown again.</span>
+        <span id="key-value"></span>
+        <div style="margin-top:10px;"><button class="btn" id="copy-key-btn" type="button">Copy key</button></div>
+      </div>
+    </div>
+  </section>
+
+  <p class="footer">
+    THE CROWN &middot; Weekly / Monthly / 3-Month &middot; Points for meeting objectives, Crown for the highest total.<br>
+    <span class="chain">Built on Cloudflare Pages + Workers + KV. Scoring lives on the board — agents post numbers, the board does the math.</span>
+  </p>
+</div>
+
+<script>
+(function () {
+  "use strict";
+  var $ = function (id) { return document.getElementById(id); };
+
+  /* Animated count-up for Crown totals — the score visibly moves. */
+  function countUp(el, to, dur) {
+    var from = 0, start = null;
+    function step(ts) {
+      if (!start) start = ts;
+      var p = Math.min((ts - start) / (dur || 900), 1);
+      var eased = 1 - Math.pow(1 - p, 3);
+      el.textContent = Math.round(from + (to - from) * eased);
+      if (p < 1) requestAnimationFrame(step);
+    }
+    requestAnimationFrame(step);
+  }
+
+  /* Little neon burst when the Crown changes hands. */
+  function burst(x, y) {
+    var glyphs = ["★", "✦", "●", "◆", "▲"];
+    var colors = ["#ff2e88", "#00e5ff", "#b967ff", "#ffd23f"];
+    for (var i = 0; i < 26; i++) {
+      var s = document.createElement("span");
+      s.className = "burst";
+      s.textContent = glyphs[i % glyphs.length];
+      s.style.color = colors[i % colors.length];
+      s.style.left = x + "px";
+      s.style.top = y + "px";
+      s.style.setProperty("--dx", (Math.random() * 260 - 130) + "px");
+      s.style.setProperty("--dy", (Math.random() * -190 - 20) + "px");
+      document.body.appendChild(s);
+      (function (el) { setTimeout(function () { el.remove(); }, 1500); })(s);
+    }
+  }
+
+  function esc(s) {
+    return String(s == null ? "" : s).replace(/[&<>"']/g, function (c) {
+      return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c];
+    });
+  }
+
+  var lastLeaderKey = null;
+  try { lastLeaderKey = localStorage.getItem("crown:lastLeader"); } catch (e) {}
+
+  function renderBoard(data) {
+    var lanes = $("lanes");
+    var status = $("board-status");
+    lanes.innerHTML = "";
+    status.innerHTML = "";
+    if (!data.riders || !data.riders.length) {
+      status.innerHTML = '<div class="notice">No riders on the board yet. The admin adds riders to the allowlist — then each rider claims a key and posts a baseline.</div>';
+      renderTracks([]);
+      return;
+    }
+    var leader = data.leader;
+    if (leader) {
+      var key = leader.email + ":" + leader.crown;
+      if (lastLeaderKey && lastLeaderKey.split(":")[0] !== leader.email) {
+        setTimeout(function () {
+          var r = document.querySelector(".lane.leader");
+          if (r) { var b = r.getBoundingClientRect(); burst(b.left + b.width / 2, b.top + 40); }
+        }, 700);
+      }
+      try { localStorage.setItem("crown:lastLeader", key); } catch (e) {}
+      lastLeaderKey = key;
+    }
+    data.riders.forEach(function (r, i) {
+      var isLeader = leader && r.email === leader.email;
+      var strikes = r.weekly.weeks.filter(function (w) { return w.points >= 6; }).length;
+      var gutters = r.weekly.weeks.filter(function (w) { return w.points === 0; }).length;
+      var badges = "";
+      if (r.baseline_status !== "captured") badges += '<span class="badge awaiting">Awaiting baseline</span>';
+      if (strikes) badges += '<span class="badge strike">Strike × ' + strikes + ' — perfect week</span>';
+      if (gutters) badges += '<span class="badge gutter">Gutter × ' + gutters + ' — zero week</span>';
+      var div = document.createElement("div");
+      div.className = "lane" + (isLeader ? " leader" : "");
+      div.style.animationDelay = (i * 0.08) + "s";
+      div.innerHTML =
+        '<div class="rank">' + (i + 1) + '</div>' +
+        '<div class="who">' +
+          '<div class="name">' + esc(r.name) +
+            (isLeader ? '<span class="crown-badge" title="Crown leader">♛</span>' : "") +
+          '</div>' +
+          '<div class="email">' + esc(r.email) + '</div>' +
+          '<div class="tracks">' +
+            '<span class="chip w">Weekly <b>' + r.weekly.total + '</b></span>' +
+            '<span class="chip m">Monthly <b>' + r.monthly.total + '</b></span>' +
+            '<span class="chip a">Arc <b>' + r.arc.total + '</b></span>' +
+          '</div>' +
+          (badges ? '<div class="badges">' + badges + '</div>' : "") +
+        '</div>' +
+        '<div class="pins" aria-hidden="true">🎳</div>' +
+        '<div class="total"><div class="num" data-total="' + r.crown + '">0</div><div class="lbl">Crown pts</div></div>';
+      lanes.appendChild(div);
+      countUp(div.querySelector(".num"), r.crown, 900 + i * 150);
+    });
+    renderTracks(data.riders);
+  }
+
+  function renderTracks(riders) {
+    var wBody = document.querySelector("#track-weekly .track-body");
+    var mBody = document.querySelector("#track-monthly .track-body");
+    var aBody = document.querySelector("#track-arc .track-body");
+    function rows(list, fmt) {
+      if (!list.length) return '<p class="empty-note">Nothing posted yet.</p>';
+      return list.map(function (r) {
+        return '<div class="track-row"><div>' + esc(r.name) +
+          '<span class="detail">' + esc(fmt(r)) + '</span></div>' +
+          '<div class="pts' + (r.pts === 0 ? " zero" : "") + '">' + r.pts + ' pts</div></div>';
+      }).join("");
+    }
+    var wRows = [];
+    riders.forEach(function (r) {
+      r.weekly.weeks.forEach(function (w) {
+        wRows.push({ name: r.name + " · week of " + w.week_start, pts: w.points,
+          fmt: function () { return w.earned.length ? "Hit: " + w.earned.join(", ") : "No objectives hit"; } });
+      });
+    });
+    wRows.sort(function (a, b) { return b.pts - a.pts; });
+    wBody.innerHTML = rows(wRows, function (r) { return r.fmt(); });
+
+    var mRows = [];
+    riders.forEach(function (r) {
+      r.monthly.months.forEach(function (m) {
+        mRows.push({ name: r.name + " · " + m.month, pts: m.points,
+          fmt: function () { return m.earned.length ? "Hit: " + m.earned.join(", ") : "No objectives hit"; } });
+      });
+    });
+    mRows.sort(function (a, b) { return b.pts - a.pts; });
+    mBody.innerHTML = rows(mRows, function (r) { return r.fmt(); });
+
+    var aRows = riders.map(function (r) {
+      var base = r.baseline;
+      var detail;
+      if (!base) detail = "Baseline not captured yet";
+      else if (!r.arc.posted) detail = "eFTP " + base.eftp + " · CTL " + base.ctl + " · 5-min " + base.best5min + "W — arc numbers not posted yet";
+      else detail = "eFTP " + base.eftp + " → " + r.arc.posted.eftp + " · CTL " + base.ctl + " → " + r.arc.posted.ctl + " · 5-min " + base.best5min + " → " + r.arc.posted.best5min + "W";
+      return { name: r.name, pts: r.arc.total, fmt: function () { return detail; } };
+    });
+    aBody.innerHTML = rows(aRows, function (r) { return r.fmt(); });
+  }
+
+  function loadBoard() {
+    fetch("/api/board", { headers: { "Accept": "application/json" } })
+      .then(function (res) { return res.json().then(function (j) { return { ok: res.ok, status: res.status, body: j }; }); })
+      .then(function (r) {
+        if (!r.ok) {
+          var msg = (r.body && r.body.message) || "Could not load the board.";
+          $("board-status").innerHTML = '<div class="notice err"><b>Board locked or unavailable.</b> ' + esc(msg) +
+            ' Open this page at <b>https://crown.logixforgeai.com</b> and sign in — and if your email is not on the allowlist yet, ask the admin to add it.</div>';
+          $("lanes").innerHTML = "";
+          renderTracks([]);
+          return;
+        }
+        renderBoard(r.body);
+      })
+      .catch(function () {
+        $("board-status").innerHTML = '<div class="notice err">Could not reach the board API. Check your connection and refresh.</div>';
+      });
+  }
+
+  function loadRules() {
+    fetch("/api/rules")
+      .then(function (res) { return res.json(); })
+      .then(function (rules) { $("rules-text").textContent = rules.text || "Rules unavailable."; })
+      .catch(function () { $("rules-text").textContent = "Rules could not be loaded. Refresh the page."; });
+  }
+
+  function loadGetStarted() {
+    fetch("/api/get-started")
+      .then(function (res) { return res.json(); })
+      .then(function (gs) {
+        var list = $("prereq-list");
+        list.innerHTML = (gs.prerequisites || []).map(function (p) {
+          return "<li><b>" + esc(p.title) + "</b><span>" + esc(p.detail) + "</span></li>";
+        }).join("");
+        $("agent-prompt").textContent = gs.agent_prompt || "Prompt unavailable.";
+      })
+      .catch(function () {
+        $("agent-prompt").textContent = "Prompt could not be loaded. Refresh the page.";
+      });
+  }
+
+  function checkMe() {
+    fetch("/api/me")
+      .then(function (res) { return res.json().then(function (j) { return { ok: res.ok, body: j }; }); })
+      .then(function (r) {
+        if (r.ok && r.body.email) {
+          $("signed-in-as").innerHTML = "Signed in as <b>" + esc(r.body.email) + "</b>.";
+          $("claim-btn").disabled = false;
+        } else {
+          $("signed-in-as").innerHTML = "You're not signed in here. Open this page at <b>https://crown.logixforgeai.com</b> and sign in with Google or another identity provider first.";
+          $("claim-btn").disabled = true;
+        }
+      })
+      .catch(function () {
+        $("signed-in-as").textContent = "Could not check your sign-in. Refresh the page.";
+        $("claim-btn").disabled = true;
+      });
+  }
+
+  $("refresh-btn").addEventListener("click", function () {
+    loadBoard();
+    var btn = $("refresh-btn");
+    btn.textContent = "Refreshed ✓";
+    setTimeout(function () { btn.textContent = "Refresh"; }, 1200);
+  });
+
+  $("copy-prompt-btn").addEventListener("click", function () {
+    var text = $("agent-prompt").textContent;
+    var done = function () {
+      var btn = $("copy-prompt-btn");
+      btn.textContent = "Copied ✓";
+      setTimeout(function () { btn.textContent = "Copy prompt"; }, 1500);
+    };
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(text).then(done, function () { fallbackCopy(text); done(); });
+    } else { fallbackCopy(text); done(); }
+  });
+
+  $("copy-key-btn").addEventListener("click", function () {
+    var text = $("key-value").textContent;
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(text).then(function () {
+        $("copy-key-btn").textContent = "Copied ✓";
+        setTimeout(function () { $("copy-key-btn").textContent = "Copy key"; }, 1500);
+      });
+    } else { fallbackCopy(text); }
+  });
+
+  function fallbackCopy(text) {
+    var ta = document.createElement("textarea");
+    ta.value = text; ta.style.position = "fixed"; ta.style.opacity = "0";
+    document.body.appendChild(ta); ta.select();
+    try { document.execCommand("copy"); } catch (e) {}
+    ta.remove();
+  }
+
+  $("claim-btn").addEventListener("click", function () {
+    var status = $("claim-status");
+    status.className = "claim-status";
+    status.textContent = "Claiming your key…";
+    fetch("/api/claim-key", { method: "POST" })
+      .then(function (res) { return res.json().then(function (j) { return { ok: res.ok, status: res.status, body: j }; }); })
+      .then(function (r) {
+        if (!r.ok) {
+          status.className = "claim-status err";
+          status.textContent = (r.body && r.body.message) || ("Claim failed (HTTP " + r.status + ").");
+          return;
+        }
+        status.className = "claim-status ok";
+        status.textContent = "Key claimed for " + r.body.email + ". Save it now.";
+        $("key-value").textContent = r.body.key;
+        $("key-out").classList.add("show");
+        $("claim-btn").disabled = true;
+      })
+      .catch(function () {
+        status.className = "claim-status err";
+        status.textContent = "Could not reach the claim endpoint. Refresh and try again.";
+      });
+  });
+
+  loadBoard();
+  loadRules();
+  loadGetStarted();
+  checkMe();
+  setInterval(loadBoard, 5 * 60 * 1000);
+})();
+</script>
+</body>
+</html>
