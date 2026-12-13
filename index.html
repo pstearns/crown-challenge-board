@@ -8,7 +8,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Bungee&family=Space+Grotesk:wght@400;500;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="/site.css">
+<link rel="stylesheet" href="/site.css?v=2026-12-12.2">
 </head>
 <body>
 <div class="wrap">
@@ -371,44 +371,45 @@
         var label = fmtDay(p.h.posted_at) + ", " + periodLabel(p.h) + ": Crown " +
           p.h.crown_total + " pts (" + (d > 0 ? "+" + d : d) + "). " +
           historyReasons(p.h, rider, objectives).map(function (l) { return l.text; }).join("; ");
+        var dotFill = cls === "up" ? "#00e5ff" : cls === "down" ? "#ff2e88" : "#9a9ab5";
         return '<g class="hist-dot ' + cls + (i === pts.length - 1 ? " last" : "") +
           '" tabindex="0" role="button" data-i="' + i + '" aria-label="' + esc(label) +
           '" style="animation-delay:' + (0.25 + i * 0.12) + 's">' +
-          '<circle class="hit" cx="' + p.x.toFixed(1) + '" cy="' + p.y.toFixed(1) + '" r="15"></circle>' +
-          (i === pts.length - 1 ? '<circle class="pulse" cx="' + p.x.toFixed(1) + '" cy="' + p.y.toFixed(1) + '" r="7"></circle>' : "") +
-          '<circle class="dot" cx="' + p.x.toFixed(1) + '" cy="' + p.y.toFixed(1) + '" r="6"></circle></g>';
+          '<circle class="hit" cx="' + p.x.toFixed(1) + '" cy="' + p.y.toFixed(1) + '" r="15" fill="#ffffff" fill-opacity="0"></circle>' +
+          (i === pts.length - 1 ? '<circle class="pulse" cx="' + p.x.toFixed(1) + '" cy="' + p.y.toFixed(1) + '" r="7" fill="none" stroke="#ffd23f" stroke-width="2"></circle>' : "") +
+          '<circle class="dot" cx="' + p.x.toFixed(1) + '" cy="' + p.y.toFixed(1) + '" r="5.5" fill="' + dotFill + '" stroke="#0d0d1d" stroke-width="2"></circle></g>';
       }).join("");
       var last = hist[hist.length - 1];
       var lastDelta = last.crown_total - (hist.length > 1 ? hist[hist.length - 2].crown_total : 0);
       var lastReason = historyReasons(last, rider, objectives)
         .map(function (l) { return l.text; }).join(" · ");
       card.innerHTML =
-        '<div class="hist-head"><span class="hist-name">' + esc(rider.name) + '</span>' +
+        '<div class="hist-head"><span class="hist-name">' + esc(rider.name) + '</span> ' +
           '<span class="hist-total" style="color:' + color + '">' + rider.crown +
           '<span class="hist-unit"> Crown pts</span></span></div>' +
         '<div class="hist-chart-wrap">' +
           '<svg class="hist-chart" viewBox="0 0 ' + W + " " + H + '" role="img" aria-label="' +
             esc(rider.name) + ' Crown points over time">' +
             '<defs><linearGradient id="' + gid + '" x1="0" y1="0" x2="0" y2="1">' +
-              '<stop offset="0%" stop-color="' + color + '" stop-opacity="0.32"></stop>' +
+              '<stop offset="0%" stop-color="' + color + '" stop-opacity="0.28"></stop>' +
               '<stop offset="100%" stop-color="' + color + '" stop-opacity="0"></stop>' +
             '</linearGradient></defs>' +
-            '<line class="hist-grid" x1="' + L + '" y1="' + Y(maxY) + '" x2="' + (W - R) + '" y2="' + Y(maxY) + '"></line>' +
-            '<line class="hist-axis" x1="' + L + '" y1="' + Y(0) + '" x2="' + (W - R) + '" y2="' + Y(0) + '"></line>' +
-            '<text class="hist-ylab" x="' + (L - 7) + '" y="' + (Y(maxY) + 4) + '" text-anchor="end">' + maxY + '</text>' +
-            '<text class="hist-ylab" x="' + (L - 7) + '" y="' + (Y(0) + 4) + '" text-anchor="end">0</text>' +
-            '<path class="hist-area" d="' + area + '" fill="url(#' + gid + ')"></path>' +
-            '<path class="hist-line" d="' + step + '" pathLength="100" stroke="' + color + '"></path>' +
+            '<line class="hist-grid" x1="' + L + '" y1="' + Y(maxY) + '" x2="' + (W - R) + '" y2="' + Y(maxY) + '" stroke="rgba(255,255,255,0.08)" stroke-width="1"></line>' +
+            '<line class="hist-axis" x1="' + L + '" y1="' + Y(0) + '" x2="' + (W - R) + '" y2="' + Y(0) + '" stroke="rgba(255,255,255,0.22)" stroke-width="1"></line>' +
+            '<text class="hist-ylab" x="' + (L - 7) + '" y="' + (Y(maxY) + 4) + '" text-anchor="end" fill="#b8b8d0" font-size="11.5" font-family="Space Grotesk, sans-serif">' + maxY + '</text>' +
+            '<text class="hist-ylab" x="' + (L - 7) + '" y="' + (Y(0) + 4) + '" text-anchor="end" fill="#b8b8d0" font-size="11.5" font-family="Space Grotesk, sans-serif">0</text>' +
+            '<path class="hist-area" d="' + area + '" fill="url(#' + gid + ')" stroke="none"></path>' +
+            '<path class="hist-line" d="' + step + '" pathLength="100" fill="none" stroke="' + color + '" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"></path>' +
             dots +
-            '<text class="hist-xlab" x="' + pts[0].x.toFixed(1) + '" y="' + (H - 10) + '" text-anchor="middle">' + fmtDay(hist[0].posted_at) + '</text>' +
+            '<text class="hist-xlab" x="' + pts[0].x.toFixed(1) + '" y="' + (H - 10) + '" text-anchor="middle" fill="#b8b8d0" font-size="11.5" font-family="Space Grotesk, sans-serif">' + fmtDay(hist[0].posted_at) + '</text>' +
             (hist.length > 1
-              ? '<text class="hist-xlab" x="' + pts[pts.length - 1].x.toFixed(1) + '" y="' + (H - 10) + '" text-anchor="middle">' + fmtDay(last.posted_at) + '</text>'
+              ? '<text class="hist-xlab" x="' + pts[pts.length - 1].x.toFixed(1) + '" y="' + (H - 10) + '" text-anchor="middle" fill="#b8b8d0" font-size="11.5" font-family="Space Grotesk, sans-serif">' + fmtDay(last.posted_at) + '</text>'
               : "") +
           '</svg>' +
           '<div class="hist-tip" hidden></div>' +
         '</div>' +
         '<div class="hist-last">' + deltaChip(lastDelta) +
-          '<span>Last change ' + fmtDay(last.posted_at) + ' — ' + esc(lastReason) + '</span></div>';
+          ' <span>Last change ' + fmtDay(last.posted_at) + ' — ' + esc(lastReason) + '</span></div>';
       grid.appendChild(card);
 
       var wrap = card.querySelector(".hist-chart-wrap");
