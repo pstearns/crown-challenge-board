@@ -20,6 +20,7 @@
     <div class="dates">Starts <span>Dec 1, 2026</span> &nbsp;&middot;&nbsp; 3-month arc ends <span>Mar 1, 2027</span></div>
     <nav class="topnav">
       <a href="#board">The Board</a>
+      <a href="#history">Points History</a>
       <a href="#tracks">Tracks</a>
       <a href="/rules.html">Rules &amp; Setup</a>
     </nav>
@@ -65,6 +66,12 @@
     <p class="sec-sub">Every rider gets a row. Every point was earned against an objective — never against another rider's engine. <button class="btn ghost" id="refresh-btn" type="button">Refresh</button></p>
     <div id="board-status"></div>
     <div class="lanes" id="lanes"></div>
+  </section>
+
+  <section id="history">
+    <h2 class="sec"><span class="neon-pink">Points</span> <span class="neon-cyan">History</span></h2>
+    <p class="sec-sub">Every post, every move. Hover or tap a point to see why the score changed.</p>
+    <div class="history-grid" id="history-grid"></div>
   </section>
 
   <section id="tracks">
@@ -150,6 +157,7 @@
       status.innerHTML = '<div class="notice">No riders on the board yet. The admin adds riders to the allowlist — then each rider claims a key and posts a baseline.</div>';
       renderTracks([]);
       renderLeaders([], data.challenge_start);
+      renderHistory(data);
       return;
     }
     var leader = data.leader;
@@ -196,6 +204,7 @@
     });
     renderTracks(data.riders);
     renderLeaders(data.riders, data.challenge_start);
+    renderHistory(data);
   }
 
   /* Top-of-board leaders: who is on top of each pillar (weekly, monthly, arc). */
@@ -245,6 +254,193 @@
     fill("leader-weekly", pick(function (r) { return r.weekly.total; }), 100 * weeksElapsed(), "Max 100 / week");
     fill("leader-monthly", pick(function (r) { return r.monthly.total; }), 100 * monthsElapsed(), "Max 100 / month");
     fill("leader-arc", pick(function (r) { return r.arc.total; }), 100, "Max 100");
+  }
+
+  /* ---------- points history ----------
+     One clean step chart per rider: Crown total over time, a dot for
+     every metrics post, colored by direction. Hover/tap/focus a dot for
+     the reason — which objectives were gained or lost, and the numbers
+     behind them. The detail lives in the tooltip; the chart stays
+     glanceable. */
+  var HIST_COLORS = ["#00e5ff", "#ff2e88", "#b967ff", "#ffd23f"];
+  var MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+
+  function fmtDay(iso) {
+    var d = new Date(iso);
+    if (isNaN(d)) return String(iso || "");
+    return MONTHS[d.getMonth()] + " " + d.getDate();
+  }
+  function periodLabel(h) {
+    if (h.type === "weekly") return "Week of " + fmtDay(h.period + "T12:00:00");
+    if (h.type === "monthly") {
+      var p = String(h.period).split("-");
+      return MONTHS[parseInt(p[1], 10) - 1] + " " + p[0];
+    }
+    return "3-month arc";
+  }
+  function objectiveContext(id, h, rider) {
+    var m = h.metrics || {}, b = (rider && rider.baseline) || {};
+    switch (id) {
+      case "adherence_high": case "adherence_mid":
+        return "adherence " + m.adherence_pct + "%";
+      case "all_sessions":
+        return "sessions " + m.sessions_completed + " of " + m.sessions_planned;
+      case "long_ride":
+        return "longest ride " + m.longest_ride_pct + "% of season best";
+      case "mean_adherence":
+        return "mean adherence " + m.mean_adherence_pct + "%";
+      case "ctl_up":
+        return "CTL " + m.ctl_start + " → " + m.ctl_end;
+      case "load_plan":
+        return "load " + m.load + " of " + m.planned_load + " planned";
+      case "eftp_gain_high": case "eftp_gain_mid":
+        return "eFTP " + b.eftp + " → " + m.eftp;
+      case "power_gain":
+        return "5-min " + b.best5min + "W → " + m.best5min + "W";
+      case "ctl_gain_high": case "ctl_gain_mid":
+        return "CTL " + b.ctl + " → " + m.ctl;
+      default: return "";
+    }
+  }
+  function historyReasons(h, rider, objectives) {
+    var lines = [];
+    (h.gained || []).forEach(function (id) {
+      var o = objectives[id] || { label: id, points: 0 };
+      lines.push({ cls: "up", text: "+" + o.points + " " + o.label + " (" + objectiveContext(id, h, rider) + ")" });
+    });
+    (h.lost || []).forEach(function (id) {
+      var o = objectives[id] || { label: id, points: 0 };
+      lines.push({ cls: "down", text: "−" + o.points + " " + o.label + " lost (" + objectiveContext(id, h, rider) + ")" });
+    });
+    if (!lines.length) {
+      lines.push({ cls: "flat", text: h.previous ? "No points change — numbers updated." : "First post — no objectives hit yet." });
+    }
+    return lines;
+  }
+  function deltaChip(delta) {
+    if (delta > 0) return '<span class="delta up">▲ +' + delta + '</span>';
+    if (delta < 0) return '<span class="delta down">▼ ' + delta + '</span>';
+    return '<span class="delta flat">±0</span>';
+  }
+
+  function renderHistory(data) {
+    var grid = $("history-grid");
+    if (!grid) return;
+    var objectives = data.objectives || {};
+    var riders = data.riders || [];
+    grid.innerHTML = "";
+    if (!riders.length) {
+      grid.innerHTML = '<div class="card history-card"><p class="empty-note">No points history yet.</p></div>';
+      return;
+    }
+    riders.forEach(function (rider, ri) {
+      var color = HIST_COLORS[ri % HIST_COLORS.length];
+      var hist = (rider.history || []).slice().sort(function (a, b) {
+        return a.posted_at < b.posted_at ? -1 : 1;
+      });
+      var card = document.createElement("div");
+      card.className = "card history-card";
+      if (!hist.length) {
+        card.innerHTML =
+          '<div class="hist-head"><span class="hist-name">' + esc(rider.name) + '</span></div>' +
+          '<p class="empty-note">No points history yet — it starts logging with the next post.</p>';
+        grid.appendChild(card);
+        return;
+      }
+      var W = 560, H = 190, L = 36, R = 20, T = 24, B = 32;
+      var times = hist.map(function (h) { return new Date(h.posted_at).getTime(); });
+      var t0 = Math.min.apply(null, times), t1 = Math.max.apply(null, times);
+      var pad = Math.max((t1 - t0) * 0.12, 12 * 3600 * 1000);
+      t0 -= pad; t1 += pad;
+      var maxY = Math.max.apply(null, hist.map(function (h) { return h.crown_total; }).concat([10]));
+      maxY = Math.ceil(maxY * 1.18 / 10) * 10;
+      function X(t) { return L + ((t - t0) / (t1 - t0)) * (W - L - R); }
+      function Y(v) { return T + (1 - v / maxY) * (H - T - B); }
+      var pts = hist.map(function (h, i) { return { h: h, x: X(times[i]), y: Y(h.crown_total) }; });
+      var step = "M " + pts[0].x.toFixed(1) + " " + pts[0].y.toFixed(1);
+      for (var i = 1; i < pts.length; i++) {
+        step += " H " + pts[i].x.toFixed(1) + " V " + pts[i].y.toFixed(1);
+      }
+      step += " H " + (W - R);
+      var area = step + " V " + Y(0) + " H " + pts[0].x.toFixed(1) + " Z";
+      var gid = "hist-grad-" + ri;
+      var dots = pts.map(function (p, i) {
+        var prev = i ? hist[i - 1].crown_total : 0;
+        var d = p.h.crown_total - prev;
+        var cls = d > 0 ? "up" : d < 0 ? "down" : "flat";
+        var label = fmtDay(p.h.posted_at) + ", " + periodLabel(p.h) + ": Crown " +
+          p.h.crown_total + " pts (" + (d > 0 ? "+" + d : d) + "). " +
+          historyReasons(p.h, rider, objectives).map(function (l) { return l.text; }).join("; ");
+        return '<g class="hist-dot ' + cls + (i === pts.length - 1 ? " last" : "") +
+          '" tabindex="0" role="button" data-i="' + i + '" aria-label="' + esc(label) +
+          '" style="animation-delay:' + (0.25 + i * 0.12) + 's">' +
+          '<circle class="hit" cx="' + p.x.toFixed(1) + '" cy="' + p.y.toFixed(1) + '" r="15"></circle>' +
+          (i === pts.length - 1 ? '<circle class="pulse" cx="' + p.x.toFixed(1) + '" cy="' + p.y.toFixed(1) + '" r="7"></circle>' : "") +
+          '<circle class="dot" cx="' + p.x.toFixed(1) + '" cy="' + p.y.toFixed(1) + '" r="6"></circle></g>';
+      }).join("");
+      var last = hist[hist.length - 1];
+      var lastDelta = last.crown_total - (hist.length > 1 ? hist[hist.length - 2].crown_total : 0);
+      var lastReason = historyReasons(last, rider, objectives)
+        .map(function (l) { return l.text; }).join(" · ");
+      card.innerHTML =
+        '<div class="hist-head"><span class="hist-name">' + esc(rider.name) + '</span>' +
+          '<span class="hist-total" style="color:' + color + '">' + rider.crown +
+          '<span class="hist-unit"> Crown pts</span></span></div>' +
+        '<div class="hist-chart-wrap">' +
+          '<svg class="hist-chart" viewBox="0 0 ' + W + " " + H + '" role="img" aria-label="' +
+            esc(rider.name) + ' Crown points over time">' +
+            '<defs><linearGradient id="' + gid + '" x1="0" y1="0" x2="0" y2="1">' +
+              '<stop offset="0%" stop-color="' + color + '" stop-opacity="0.32"></stop>' +
+              '<stop offset="100%" stop-color="' + color + '" stop-opacity="0"></stop>' +
+            '</linearGradient></defs>' +
+            '<line class="hist-grid" x1="' + L + '" y1="' + Y(maxY) + '" x2="' + (W - R) + '" y2="' + Y(maxY) + '"></line>' +
+            '<line class="hist-axis" x1="' + L + '" y1="' + Y(0) + '" x2="' + (W - R) + '" y2="' + Y(0) + '"></line>' +
+            '<text class="hist-ylab" x="' + (L - 7) + '" y="' + (Y(maxY) + 4) + '" text-anchor="end">' + maxY + '</text>' +
+            '<text class="hist-ylab" x="' + (L - 7) + '" y="' + (Y(0) + 4) + '" text-anchor="end">0</text>' +
+            '<path class="hist-area" d="' + area + '" fill="url(#' + gid + ')"></path>' +
+            '<path class="hist-line" d="' + step + '" pathLength="100" stroke="' + color + '"></path>' +
+            dots +
+            '<text class="hist-xlab" x="' + pts[0].x.toFixed(1) + '" y="' + (H - 10) + '" text-anchor="middle">' + fmtDay(hist[0].posted_at) + '</text>' +
+            (hist.length > 1
+              ? '<text class="hist-xlab" x="' + pts[pts.length - 1].x.toFixed(1) + '" y="' + (H - 10) + '" text-anchor="middle">' + fmtDay(last.posted_at) + '</text>'
+              : "") +
+          '</svg>' +
+          '<div class="hist-tip" hidden></div>' +
+        '</div>' +
+        '<div class="hist-last">' + deltaChip(lastDelta) +
+          '<span>Last change ' + fmtDay(last.posted_at) + ' — ' + esc(lastReason) + '</span></div>';
+      grid.appendChild(card);
+
+      var wrap = card.querySelector(".hist-chart-wrap");
+      var tip = card.querySelector(".hist-tip");
+      function showTip(i) {
+        var h = hist[i], p = pts[i];
+        var prev = i ? hist[i - 1].crown_total : 0;
+        var d = h.crown_total - prev;
+        tip.innerHTML =
+          '<div class="tip-head">' + fmtDay(h.posted_at) + ' · ' + esc(periodLabel(h)) + '</div>' +
+          '<div class="tip-crown">Crown <b>' + h.crown_total + ' pts</b> ' + deltaChip(d) + '</div>' +
+          historyReasons(h, rider, objectives).map(function (l) {
+            return '<div class="tip-line ' + l.cls + '">' + esc(l.text) + '</div>';
+          }).join("");
+        tip.hidden = false;
+        var pct = (p.x / W) * 100;
+        tip.style.left = Math.min(82, Math.max(18, pct)) + "%";
+        tip.style.top = ((p.y / H) * 100) + "%";
+        tip.classList.toggle("below", p.y < H * 0.42);
+      }
+      function hideTip() { tip.hidden = true; }
+      card.querySelectorAll(".hist-dot").forEach(function (g) {
+        var i = parseInt(g.getAttribute("data-i"), 10);
+        g.addEventListener("mouseenter", function () { showTip(i); });
+        g.addEventListener("focus", function () { showTip(i); });
+        g.addEventListener("click", function () { showTip(i); });
+      });
+      wrap.addEventListener("mouseleave", hideTip);
+      card.addEventListener("focusout", function (e) {
+        if (!card.contains(e.relatedTarget)) hideTip();
+      });
+    });
   }
 
   function renderTracks(riders) {
@@ -300,6 +496,7 @@
             ' Open this page at <b>https://crown.logixforgeai.com</b> and sign in — and if your email is not on the allowlist yet, ask the admin to add it.</div>';
           $("lanes").innerHTML = "";
           renderTracks([]);
+          renderHistory({ riders: [] });
           return;
         }
         renderBoard(r.body);

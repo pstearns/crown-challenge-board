@@ -220,9 +220,71 @@ function arcScore(baseline, end) {
   return { points, earned };
 }
 
+// Objective metadata (id -> {label, points, track}), derived from RULES so
+// the history log and the frontend label objectives exactly as scored.
+const OBJECTIVES = {};
+for (const [track, t] of Object.entries(RULES.tracks)) {
+  for (const o of t.objectives) OBJECTIVES[o.id] = { label: o.label, points: o.points, track };
+}
+
 // ---------------------------------------------------------------------------
-// Small helpers
+// Points history — an append-only log of every metrics post, so a points
+// change is never silent. Each entry records what was posted, what it
+// scored, what the same period scored before, which objectives were
+// gained/lost, and the rider's Crown total right after the post. Stored
+// per rider in KV under `history:<email>` (capped, oldest dropped).
 // ---------------------------------------------------------------------------
+
+const HISTORY_CAP = 500;
+
+async function getHistory(env, email) {
+  const list = await kvGetJSON(env, "history:" + normEmail(email));
+  return Array.isArray(list) ? list : [];
+}
+
+// A rider's current track totals, recomputed from stored metrics. Used to
+// snapshot the Crown total into each history entry.
+async function riderTotals(env, email, baseline) {
+  let weekly = 0, monthly = 0;
+  for (const k of await kvListAll(env, "metrics:" + email + ":week:")) {
+    const m = await kvGetJSON(env, k.name);
+    if (m) weekly += weeklyScore(m).points;
+  }
+  for (const k of await kvListAll(env, "metrics:" + email + ":month:")) {
+    const m = await kvGetJSON(env, k.name);
+    if (m) monthly += monthlyScore(m).points;
+  }
+  const arc = arcScore(baseline, await kvGetJSON(env, "arc:" + email)).points;
+  return { weekly, monthly, arc, crown: weekly + monthly + arc };
+}
+
+// Append one history entry for a metrics post. `previous` is the score the
+// same period held before this post (null for a first post of the period).
+// History logging must never break a metrics post: failures are swallowed
+// after the metrics themselves are safely stored.
+async function appendHistory(env, email, baseline, entry) {
+  try {
+    const totals = await riderTotals(env, email, baseline);
+    const prevEarned = entry.previous ? entry.previous.earned : [];
+    const full = {
+      id: crypto.randomUUID(),
+      posted_at: new Date().toISOString(),
+      email,
+      ...entry,
+      delta: entry.points - (entry.previous ? entry.previous.points : 0),
+      gained: entry.earned.filter((id) => !prevEarned.includes(id)),
+      lost: prevEarned.filter((id) => !entry.earned.includes(id)),
+      totals,
+      crown_total: totals.crown,
+    };
+    const history = await getHistory(env, email);
+    history.push(full);
+    await kvPutJSON(env, "history:" + email, history.slice(-HISTORY_CAP));
+    return full;
+  } catch (e) {
+    return null;
+  }
+}
 
 function json(obj, status) {
   return new Response(JSON.stringify(obj), {
@@ -577,6 +639,7 @@ async function computeBoard(env) {
         earned: arcResult.earned,
         posted: arc ? { ...arc } : null,
       },
+      history: (await getHistory(env, email)).slice(-200),
       crown,
     });
   }
@@ -590,6 +653,7 @@ async function computeBoard(env) {
     arc_end: ARC_END,
     rules_version: RULES_VERSION,
     leader: leader ? { email: leader.email, name: leader.name, crown: leader.crown } : null,
+    objectives: OBJECTIVES,
     riders: standings,
     generated_at: new Date().toISOString(),
   };
@@ -599,34 +663,54 @@ async function computeBoard(env) {
 // Route handlers
 // ---------------------------------------------------------------------------
 
-async function handleBoard(request, env) {
-  if (!env.CROWN_KV) return err("store_unavailable", "The board store is not configured on this deployment.", 503);
-  const host = new URL(request.url).hostname;
-  // Access session (header only trusted on the custom domain; JWT anywhere).
+// Board read auth, shared by /api/board and /api/history: an allowlisted
+// Access session, any rider's Bearer key, or the admin key.
+async function boardAuthorized(request, env) {
   const access = await accessEmail(request, env);
   if (access) {
     const riders = await getRiders(env);
-    if (riders.some((r) => normEmail(r.email) === access)) {
-      return json(await computeBoard(env));
-    }
+    if (riders.some((r) => normEmail(r.email) === access)) return true;
   }
-  // Rider Bearer key.
   const auth = request.headers.get("Authorization") || "";
   const m = /^Bearer\s+(.+)$/.exec(auth);
   if (m) {
     const riders = await getRiders(env);
     for (const r of riders) {
       const rec = await getKeyRecord(env, r.email);
-      if (rec && rec.hash && (await sha256Hex(m[1].trim())) === rec.hash) {
-        return json(await computeBoard(env));
-      }
+      if (rec && rec.hash && (await sha256Hex(m[1].trim())) === rec.hash) return true;
     }
-    return err("unauthorized", "That API key does not match any rider.", 401);
+    return false;
   }
-  // Admin key.
-  if (await authAdmin(request, env)) return json(await computeBoard(env));
-  void host;
+  return authAdmin(request, env);
+}
+
+async function handleBoard(request, env) {
+  if (!env.CROWN_KV) return err("store_unavailable", "The board store is not configured on this deployment.", 503);
+  if (await boardAuthorized(request, env)) return json(await computeBoard(env));
   return err("unauthorized", "Sign in at " + BOARD_URL + " to view the board.", 401);
+}
+
+// Points history per rider (every metrics post, with the reason points
+// moved). Same read auth as the board. ?email= filters to one rider.
+async function handleHistory(request, env) {
+  if (!env.CROWN_KV) return err("store_unavailable", "The board store is not configured on this deployment.", 503);
+  if (!(await boardAuthorized(request, env))) {
+    return err("unauthorized", "Sign in at " + BOARD_URL + " to view points history.", 401);
+  }
+  const only = normEmail(new URL(request.url).searchParams.get("email") || "");
+  const riders = await getRiders(env);
+  const out = [];
+  for (const reg of riders) {
+    const email = normEmail(reg.email);
+    if (only && email !== only) continue;
+    const record = await getRider(env, email);
+    out.push({
+      email,
+      name: (record && record.name) || reg.name || email.split("@")[0],
+      history: await getHistory(env, email),
+    });
+  }
+  return json({ objectives: OBJECTIVES, riders: out, generated_at: new Date().toISOString() });
 }
 
 async function handleMetrics(request, env) {
@@ -667,9 +751,16 @@ async function handleMetrics(request, env) {
       || fields.ctl < 0 || fields.eftp < 0 || fields.best5min < 0) {
       return err("bad_request", "Metric values must not be negative.", 400);
     }
+    const prevRec = await kvGetJSON(env, "metrics:" + email + ":week:" + fields.week_start);
     const rec = { email, type: "weekly", ...fields, posted_at: new Date().toISOString() };
     await kvPutJSON(env, "metrics:" + email + ":week:" + fields.week_start, rec);
-    return json({ ok: true, week: fields.week_start, points: weeklyScore(fields) });
+    const score = weeklyScore(fields);
+    await appendHistory(env, email, rider.baseline, {
+      type: "weekly", period: fields.week_start, metrics: fields,
+      points: score.points, earned: score.earned,
+      previous: prevRec ? { ...weeklyScore(prevRec), metrics: prevRec } : null,
+    });
+    return json({ ok: true, week: fields.week_start, points: score });
   }
   if (type === "monthly") {
     if (!isMonthStr(body.month)) return err("bad_request", "month must be YYYY-MM.", 400);
@@ -688,19 +779,34 @@ async function handleMetrics(request, env) {
     if (fields.ctl_start < 0 || fields.ctl_end < 0 || fields.load < 0 || fields.planned_load < 0) {
       return err("bad_request", "Metric values must not be negative.", 400);
     }
+    const prevRec = await kvGetJSON(env, "metrics:" + email + ":month:" + fields.month);
     const rec = { email, type: "monthly", ...fields, posted_at: new Date().toISOString() };
     await kvPutJSON(env, "metrics:" + email + ":month:" + fields.month, rec);
-    return json({ ok: true, month: fields.month, points: monthlyScore(fields) });
+    const score = monthlyScore(fields);
+    await appendHistory(env, email, rider.baseline, {
+      type: "monthly", period: fields.month, metrics: fields,
+      points: score.points, earned: score.earned,
+      previous: prevRec ? { ...monthlyScore(prevRec), metrics: prevRec } : null,
+    });
+    return json({ ok: true, month: fields.month, points: score });
   }
   if (type === "arc") {
     const fields = { eftp: num(body.eftp), ctl: num(body.ctl), best5min: num(body.best5min) };
     for (const [k, v] of Object.entries(fields)) {
       if (v === null || v === undefined || v < 0) return err("bad_request", "Missing or invalid field: " + k + ".", 400);
     }
+    const prevRec = await kvGetJSON(env, "arc:" + email);
     const rec = { email, type: "arc", ...fields, posted_at: new Date().toISOString() };
     await kvPutJSON(env, "arc:" + email, rec);
     const riderRec = await getRider(env, email);
-    return json({ ok: true, points: arcScore(riderRec && riderRec.baseline, fields) });
+    const baseline = riderRec && riderRec.baseline;
+    const score = arcScore(baseline, fields);
+    await appendHistory(env, email, baseline, {
+      type: "arc", period: "arc", metrics: fields,
+      points: score.points, earned: score.earned,
+      previous: prevRec ? { ...arcScore(baseline, prevRec), metrics: prevRec } : null,
+    });
+    return json({ ok: true, points: score });
   }
   return err("bad_request", 'type must be "weekly", "monthly", or "arc".', 400);
 }
@@ -818,6 +924,7 @@ async function handleAdminRiders(request, env) {
     await env.CROWN_KV.delete("rider:" + email);
     await env.CROWN_KV.delete("keyhash:" + email);
     await env.CROWN_KV.delete("arc:" + email);
+    await env.CROWN_KV.delete("history:" + email);
     for (const k of await kvListAll(env, "metrics:" + email + ":")) {
       await env.CROWN_KV.delete(k.name);
     }
@@ -877,6 +984,7 @@ export async function onRequest(context) {
       arc_end: ARC_END,
       routes: {
         "GET /api/board": "Standings for all three tracks plus the Crown total.",
+        "GET /api/history": "Points history per rider — every metrics post and why points moved.",
         "GET /api/rules": "The scoring rules, verbatim.",
         "GET /api/get-started": "Prerequisites checklist and the paste-in agent prompt.",
         "GET /api/me": "Your signed-in email, from Cloudflare Access.",
@@ -908,6 +1016,7 @@ export async function onRequest(context) {
   }
 
   if (route === "board" && method === "GET") return handleBoard(request, env);
+  if (route === "history" && method === "GET") return handleHistory(request, env);
   if (route === "metrics" && method === "POST") return handleMetrics(request, env);
   if (route === "baseline" && method === "POST") return handleBaseline(request, env);
   if (route === "claim-key") return handleClaimKey(request, env);

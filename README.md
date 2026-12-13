@@ -64,6 +64,7 @@ else requires the custom domain (or localhost) and the auth shown.
 | Route | Auth | Purpose |
 |---|---|---|
 | `GET /api/board` | Access session, rider Bearer key, or admin key | Standings: all three tracks + Crown total, computed on the fly |
+| `GET /api/history` | Access session, rider Bearer key, or admin key | Points history per rider — every metrics post and why points moved (`?email=` filters) |
 | `GET /api/rules` | none | Scoring rules, verbatim |
 | `GET /api/get-started` | none | Prerequisites checklist + paste-in agent prompt (generated from the live config) |
 | `GET /api/me` | Access session | Your signed-in email |
