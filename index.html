@@ -522,7 +522,12 @@
 
 
   loadBoard();
-  setInterval(loadBoard, 5 * 60 * 1000);
+  // Auto-refresh only while the tab is visible: a forgotten open tab must
+  // not poll the API (and burn KV quota) all night.
+  setInterval(function () { if (!document.hidden) loadBoard(); }, 5 * 60 * 1000);
+  document.addEventListener("visibilitychange", function () {
+    if (!document.hidden) loadBoard();
+  });
 })();
 </script>
 </body>

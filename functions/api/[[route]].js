@@ -246,12 +246,13 @@ async function getHistory(env, email) {
 // snapshot the Crown total into each history entry.
 async function riderTotals(env, email, baseline) {
   let weekly = 0, monthly = 0;
-  for (const k of await kvListAll(env, "metrics:" + email + ":week:")) {
-    const m = await kvGetJSON(env, k.name);
+  const index = await getMetricIndex(env, email);
+  for (const week of index.weeks) {
+    const m = await kvGetJSON(env, "metrics:" + email + ":week:" + week);
     if (m) weekly += weeklyScore(m).points;
   }
-  for (const k of await kvListAll(env, "metrics:" + email + ":month:")) {
-    const m = await kvGetJSON(env, k.name);
+  for (const month of index.months) {
+    const m = await kvGetJSON(env, "metrics:" + email + ":month:" + month);
     if (m) monthly += monthlyScore(m).points;
   }
   const arc = arcScore(baseline, await kvGetJSON(env, "arc:" + email)).points;
@@ -379,6 +380,36 @@ async function kvListAll(env, prefix) {
     cursor = page.list_complete ? undefined : page.cursor;
   } while (cursor);
   return out;
+}
+
+// Per-rider index of posted metric periods, stored at `index:<email>` as
+// { weeks: ["2026-11-30", ...], months: ["2026-12", ...] }. Board loads
+// read the index and GET each period directly — zero KV list operations,
+// whose free-plan quota (1,000/day) an auto-refreshing board tab would
+// otherwise exhaust. The index is built once from a list scan if missing
+// (lazy backfill for riders who posted before the index existed) and is
+// maintained on every metrics post.
+async function getMetricIndex(env, email) {
+  const existing = await kvGetJSON(env, "index:" + email);
+  if (existing && Array.isArray(existing.weeks) && Array.isArray(existing.months)) {
+    return existing;
+  }
+  const weekPrefix = "metrics:" + email + ":week:";
+  const monthPrefix = "metrics:" + email + ":month:";
+  const weeks = (await kvListAll(env, weekPrefix)).map((k) => k.name.slice(weekPrefix.length));
+  const months = (await kvListAll(env, monthPrefix)).map((k) => k.name.slice(monthPrefix.length));
+  const index = { weeks: weeks.sort(), months: months.sort() };
+  await kvPutJSON(env, "index:" + email, index);
+  return index;
+}
+
+async function addToMetricIndex(env, email, kind, period) {
+  const index = await getMetricIndex(env, email);
+  if (!index[kind].includes(period)) {
+    index[kind].push(period);
+    index[kind].sort();
+    await kvPutJSON(env, "index:" + email, index);
+  }
 }
 
 async function getRiders(env) {
@@ -596,14 +627,13 @@ async function computeBoard(env) {
     const email = normEmail(reg.email);
     const record = await getRider(env, email);
     const baseline = record && record.baseline ? record.baseline : null;
-    const weekKeys = await kvListAll(env, "metrics:" + email + ":week:");
-    const monthKeys = await kvListAll(env, "metrics:" + email + ":month:");
+    const index = await getMetricIndex(env, email);
     const arc = await kvGetJSON(env, "arc:" + email);
 
     const weeks = [];
     let weeklyTotal = 0;
-    for (const k of weekKeys) {
-      const m = await kvGetJSON(env, k.name);
+    for (const week of index.weeks) {
+      const m = await kvGetJSON(env, "metrics:" + email + ":week:" + week);
       if (!m) continue;
       const s = weeklyScore(m);
       weeklyTotal += s.points;
@@ -613,8 +643,8 @@ async function computeBoard(env) {
 
     const months = [];
     let monthlyTotal = 0;
-    for (const k of monthKeys) {
-      const m = await kvGetJSON(env, k.name);
+    for (const month of index.months) {
+      const m = await kvGetJSON(env, "metrics:" + email + ":month:" + month);
       if (!m) continue;
       const s = monthlyScore(m);
       monthlyTotal += s.points;
@@ -754,6 +784,7 @@ async function handleMetrics(request, env) {
     const prevRec = await kvGetJSON(env, "metrics:" + email + ":week:" + fields.week_start);
     const rec = { email, type: "weekly", ...fields, posted_at: new Date().toISOString() };
     await kvPutJSON(env, "metrics:" + email + ":week:" + fields.week_start, rec);
+    await addToMetricIndex(env, email, "weeks", fields.week_start);
     const score = weeklyScore(fields);
     await appendHistory(env, email, rider.baseline, {
       type: "weekly", period: fields.week_start, metrics: fields,
@@ -782,6 +813,7 @@ async function handleMetrics(request, env) {
     const prevRec = await kvGetJSON(env, "metrics:" + email + ":month:" + fields.month);
     const rec = { email, type: "monthly", ...fields, posted_at: new Date().toISOString() };
     await kvPutJSON(env, "metrics:" + email + ":month:" + fields.month, rec);
+    await addToMetricIndex(env, email, "months", fields.month);
     const score = monthlyScore(fields);
     await appendHistory(env, email, rider.baseline, {
       type: "monthly", period: fields.month, metrics: fields,
@@ -925,6 +957,7 @@ async function handleAdminRiders(request, env) {
     await env.CROWN_KV.delete("keyhash:" + email);
     await env.CROWN_KV.delete("arc:" + email);
     await env.CROWN_KV.delete("history:" + email);
+    await env.CROWN_KV.delete("index:" + email);
     for (const k of await kvListAll(env, "metrics:" + email + ":")) {
       await env.CROWN_KV.delete(k.name);
     }
