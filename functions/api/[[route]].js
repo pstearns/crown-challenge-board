@@ -54,7 +54,7 @@ const BOARD_HOST = "crown.logixforgeai.com";
 const BOARD_URL = "https://" + BOARD_HOST;
 const CHALLENGE_START = "2026-12-01"; // First day of the challenge. First scored week is Mon Nov 30–Sun Dec 6.
 const ARC_END = "2027-03-01"; // End of the 3-month arc.
-const RULES_VERSION = 2;
+const RULES_VERSION = 3;
 
 // ---------------------------------------------------------------------------
 // Rules — the single source of truth for scoring. The verbatim text is
@@ -83,6 +83,8 @@ load, CTL, eFTP, best 5-minute power.
 - Adherence 90% or higher: 50 points. Adherence 70–89%: 15 points.
 - All planned sessions completed: 30 points.
 - Longest ride 80% or more of your season-best long ride: 20 points.
+Weeks lock Monday 10:00am MST after they end — final numbers must post
+before then.
 
 MONTHLY TRACK (calendar month, max 100 points per month)
 Your agent posts each month's flat metrics: mean weekly adherence %, CTL at
@@ -90,6 +92,7 @@ month start and month end, monthly load, planned monthly load.
 - Mean weekly adherence 85% or higher: 45 points.
 - CTL at month end higher than CTL at month start: 30 points.
 - Monthly load 90% or more of planned monthly load: 25 points.
+Months lock 10:00am MST on the 3rd of the following month.
 
 3-MONTH TRACK (awarded at the end of the arc, max 100 points)
 Your agent posts your end-of-arc numbers: eFTP, CTL, best 5-minute power.
@@ -153,7 +156,7 @@ const RULES = {
     metrics: {
       method: "POST",
       path: "/api/metrics",
-      note: "Re-posting the same week or month overwrites it. Post week-to-date numbers live after every activity; post the final week numbers every Monday.",
+      note: "Re-posting the same week or month overwrites it until the period locks: weeks lock Monday 10:00am MST after they end, months lock 10:00am MST on the 3rd of the following month. Post week-to-date numbers live after every activity; post the final week numbers every Monday before the lock.",
       weekly: { email: "me@example.com", type: "weekly", week_start: "2026-11-30", adherence_pct: 92, sessions_planned: 4, sessions_completed: 4, longest_ride_pct: 85, load: 320, ctl: 48, eftp: 249, best5min: 288 },
       monthly: { email: "me@example.com", type: "monthly", month: "2026-12", mean_adherence_pct: 88, ctl_start: 46, ctl_end: 50, load: 1250, planned_load: 1300 },
       arc: { email: "me@example.com", type: "arc", eftp: 256, ctl: 57, best5min: 295 },
@@ -316,6 +319,30 @@ function isMonthStr(s) {
   if (!/^\d{4}-\d{2}$/.test(String(s || ""))) return false;
   const m = parseInt(String(s).slice(5, 7), 10);
   return m >= 1 && m <= 12;
+}
+
+// Period locks — integrity: once a period locks, its posted metrics are
+// final and re-posts are rejected, so a week cannot be revised after the
+// Monday finals are in. Weekly lock: the Monday after the week ends at
+// 10:00am America/Phoenix. Arizona is fixed UTC-7 year-round, so that is
+// 17:00 UTC on week_start + 7 days. Monthly lock: 10:00am MST on the 3rd
+// of the following month (17:00 UTC). A valid admin key (X-Admin-Key)
+// overrides the lock for genuine corrections; a rider key never does.
+// The check runs before any KV write, so a rejected post changes no
+// metrics, points, or history.
+function weekLockMs(weekStart) {
+  return Date.parse(weekStart + "T17:00:00Z") + 7 * 24 * 60 * 60 * 1000;
+}
+
+function monthLockMs(month) {
+  const y = parseInt(month.slice(0, 4), 10);
+  const m = parseInt(month.slice(5, 7), 10); // 1-12; also next month's 0-based index
+  return Date.UTC(y, m, 3, 17, 0, 0);
+}
+
+async function periodLocked(request, env, lockMs) {
+  if (Date.now() < lockMs) return false;
+  return !(await authAdmin(request, env));
 }
 
 function num(v) {
@@ -610,7 +637,7 @@ Setup:
 - Find my planned load and planned sessions from my training plan — Xert, my Intervals.icu calendar, Zwift, or wherever I keep it. Use whichever one actually has my plan. If I have no planned workouts in Intervals, my plan is in Xert.
 - Post my baseline once to POST ${BOARD_URL}/api/baseline (eFTP, CTL, best 5-minute power, season-best long ride). It can only be set once.
 - Post flat weekly metrics live after every activity to POST ${BOARD_URL}/api/metrics (week-to-date numbers; re-posting overwrites). Post the final week numbers every Monday, monthly metrics at month end, and arc metrics at the end of the 3-month arc (${ARC_END}).
-- If you miss a week, post it late rather than skipping it. The challenge started Dec 1, 2026, so backfill any missed weeks from then onward.
+- Weeks lock Monday 10:00am MST after they end and months lock 10:00am MST on the 3rd of the following month, so post final numbers before the lock. A locked period cannot be revised.
 - Flat metrics only. Never send ride files, GPS tracks, heart-rate streams, or health data. If a value is genuinely unavailable, tell me instead of guessing.
 
 This works with Muse, Claude, ChatGPT, or any agent that can call an API on a schedule.`;
@@ -761,6 +788,9 @@ async function handleMetrics(request, env) {
   const type = body.type;
   if (type === "weekly") {
     if (!isMonday(body.week_start)) return err("bad_request", "week_start must be a Monday in YYYY-MM-DD form.", 400);
+    if (await periodLocked(request, env, weekLockMs(body.week_start))) {
+      return err("week_locked", "Week " + body.week_start + " locked Monday 10:00am MST. Final numbers must post before the lock.", 423);
+    }
     const fields = {
       week_start: body.week_start,
       adherence_pct: num(body.adherence_pct),
@@ -795,6 +825,9 @@ async function handleMetrics(request, env) {
   }
   if (type === "monthly") {
     if (!isMonthStr(body.month)) return err("bad_request", "month must be YYYY-MM.", 400);
+    if (await periodLocked(request, env, monthLockMs(body.month))) {
+      return err("month_locked", "Month " + body.month + " locked 10:00am MST on the 3rd of the following month. Final numbers must post before the lock.", 423);
+    }
     const fields = {
       month: body.month,
       mean_adherence_pct: num(body.mean_adherence_pct),

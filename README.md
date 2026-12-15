@@ -106,8 +106,11 @@ Content-Type: application/json
 ```
 
 `week_start` must be the Monday of the week (`YYYY-MM-DD`).
-Re-posting a week overwrites it. The response includes the points the
-board calculated for that week.
+Re-posting a week overwrites it until the week locks: **weeks lock
+Monday 10:00am MST after they end** (17:00 UTC on `week_start` + 7
+days), after which weekly posts are rejected with HTTP 423
+(`week_locked`) and nothing changes. The response includes the points
+the board calculated for that week.
 
 ### Post monthly metrics (end of each calendar month)
 
@@ -120,6 +123,12 @@ Content-Type: application/json
  "mean_adherence_pct": 88, "ctl_start": 46, "ctl_end": 50,
  "load": 1250, "planned_load": 1300}
 ```
+
+Months lock **10:00am MST on the 3rd of the following month** (17:00
+UTC); later monthly posts are rejected with HTTP 423 (`month_locked`).
+A valid admin key (`X-Admin-Key` header on the metrics post) overrides
+either lock for genuine corrections; rider keys never do. Arc metrics
+have no lock.
 
 ### Post arc metrics (end of the 3-month arc)
 
