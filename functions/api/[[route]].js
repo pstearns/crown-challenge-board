@@ -54,7 +54,12 @@ const BOARD_HOST = "crown.logixforgeai.com";
 const BOARD_URL = "https://" + BOARD_HOST;
 const CHALLENGE_START = "2026-12-01"; // First day of the challenge. First scored week is Mon Nov 30–Sun Dec 6.
 const ARC_END = "2027-03-01"; // End of the 3-month arc.
-const RULES_VERSION = 3;
+const RULES_VERSION = 4;
+// The 20-point weekly endurance objective changed over for weeks starting
+// 2026-12-14: weekly total miles vs baseline weekly average replaces
+// longest ride vs season best. Earlier weeks keep the old rule forever,
+// so their scores never move when totals recompute.
+const WEEKLY_MILES_FROM = "2026-12-14";
 
 // ---------------------------------------------------------------------------
 // Rules — the single source of truth for scoring. The verbatim text is
@@ -78,13 +83,19 @@ against your own baseline — never against another rider.
 
 WEEKLY TRACK (Monday–Sunday week, max 100 points per week)
 Your agent posts each week's flat metrics: adherence %, sessions planned,
-sessions completed, longest ride as % of your season-best long ride, weekly
-load, CTL, eFTP, best 5-minute power.
+sessions completed, total weekly miles, weekly load, CTL, eFTP, best
+5-minute power.
 - Adherence 90% or higher: 50 points. Adherence 70–89%: 15 points.
 - All planned sessions completed: 30 points.
-- Longest ride 80% or more of your season-best long ride: 20 points.
-Weeks lock Monday 10:00am MST after they end — final numbers must post
-before then.
+- Weekly miles 110% or more of your baseline weekly average: 20 points.
+Baseline weekly average is your average weekly miles over the 4 weeks
+before December 1, 2026, captured on first upload. Weeks before
+December 14, 2026 scored the 20-point objective as longest ride 80% or
+more of your season-best long ride; that changeover is permanent.
+Agents post each day's rides by 10:00am MST the next day; that date
+then locks. Sunday rides are due Monday 10:00am MST, when the week
+locks fully, weekly distance included. Weekly miles and sessions
+completed are derived from the daily records.
 
 MONTHLY TRACK (calendar month, max 100 points per month)
 Your agent posts each month's flat metrics: mean weekly adherence %, CTL at
@@ -93,6 +104,10 @@ month start and month end, monthly load, planned monthly load.
 - CTL at month end higher than CTL at month start: 30 points.
 - Monthly load 90% or more of planned monthly load: 25 points.
 Months lock 10:00am MST on the 3rd of the following month.
+
+Verify all posted numbers and dates live from Intervals.icu and/or Zwift
+before posting; count each activity in the week of its actual date, and
+post only metrics computed from recorded activities.
 
 3-MONTH TRACK (awarded at the end of the arc, max 100 points)
 Your agent posts your end-of-arc numbers: eFTP, CTL, best 5-minute power.
@@ -118,7 +133,8 @@ const RULES = {
         { id: "adherence_high", label: "Adherence 90% or higher", points: 50, rule: "adherence_pct >= 90" },
         { id: "adherence_mid", label: "Adherence 70–89%", points: 15, rule: "adherence_pct >= 70 and < 90" },
         { id: "all_sessions", label: "All planned sessions completed", points: 30, rule: "sessions_completed >= sessions_planned and sessions_planned > 0" },
-        { id: "long_ride", label: "Longest ride 80%+ of season-best long ride", points: 20, rule: "longest_ride_pct >= 80" },
+        { id: "weekly_miles", label: "Weekly miles 110%+ of baseline average", points: 20, rule: "weekly_miles >= 1.1 * baseline_weekly_miles (weeks from 2026-12-14)" },
+        { id: "long_ride", label: "Longest ride 80%+ of season-best long ride", points: 20, rule: "longest_ride_pct >= 80 (weeks before 2026-12-14)" },
       ],
     },
     monthly: {
@@ -156,8 +172,9 @@ const RULES = {
     metrics: {
       method: "POST",
       path: "/api/metrics",
-      note: "Re-posting the same week or month overwrites it until the period locks: weeks lock Monday 10:00am MST after they end, months lock 10:00am MST on the 3rd of the following month. Post week-to-date numbers live after every activity; post the final week numbers every Monday before the lock.",
-      weekly: { email: "me@example.com", type: "weekly", week_start: "2026-11-30", adherence_pct: 92, sessions_planned: 4, sessions_completed: 4, longest_ride_pct: 85, load: 320, ctl: 48, eftp: 249, best5min: 288 },
+      note: "Re-posting the same week or month overwrites it until the period locks: weeks lock Monday 10:00am MST after they end, months lock 10:00am MST on the 3rd of the following month. Post each day's rides by 10:00am MST the next day as a daily record (type \"daily\": date, miles, load, session); that date then locks. Sunday rides are due Monday 10:00am MST, when weekly distance locks. From the week of 2026-12-14, weekly_miles and sessions_completed are derived from the daily records, and baseline_weekly_miles — average weekly miles over the 4 weeks before 2026-12-01 from Intervals — is captured once on first upload and cannot be changed by later posts.",
+      daily: { email: "me@example.com", type: "daily", date: "2026-12-14", miles: 24.5, load: 68, session: true },
+      weekly: { email: "me@example.com", type: "weekly", week_start: "2026-12-14", adherence_pct: 92, sessions_planned: 4, sessions_completed: 4, weekly_miles: 118, baseline_weekly_miles: 100, load: 320, ctl: 48, eftp: 249, best5min: 288 },
       monthly: { email: "me@example.com", type: "monthly", month: "2026-12", mean_adherence_pct: 88, ctl_start: 46, ctl_end: 50, load: 1250, planned_load: 1300 },
       arc: { email: "me@example.com", type: "arc", eftp: 256, ctl: 57, best5min: 295 },
     },
@@ -169,7 +186,7 @@ const RULES = {
 // only place points are computed.
 // ---------------------------------------------------------------------------
 
-function weeklyScore(m) {
+function weeklyScore(m, baselineWeeklyMiles) {
   const earned = [];
   let points = 0;
   if (typeof m.adherence_pct === "number") {
@@ -180,7 +197,18 @@ function weeklyScore(m) {
     && m.sessions_planned > 0 && m.sessions_completed >= m.sessions_planned) {
     points += 30; earned.push("all_sessions");
   }
-  if (typeof m.longest_ride_pct === "number" && m.longest_ride_pct >= 80) {
+  // 20-point endurance objective, by week: from 2026-12-14 it is weekly
+  // total miles at 110%+ of the rider's baseline weekly average; earlier
+  // weeks keep longest ride at 80%+ of season best, permanently. A new-
+  // rule week posted before the baseline is captured earns nothing here
+  // until a later post in the open week scores it.
+  if (typeof m.week_start === "string" && m.week_start >= WEEKLY_MILES_FROM) {
+    if (typeof baselineWeeklyMiles === "number" && baselineWeeklyMiles > 0
+      && typeof m.weekly_miles === "number"
+      && m.weekly_miles + 1e-9 >= 1.1 * baselineWeeklyMiles) {
+      points += 20; earned.push("weekly_miles");
+    }
+  } else if (typeof m.longest_ride_pct === "number" && m.longest_ride_pct >= 80) {
     points += 20; earned.push("long_ride");
   }
   return { points, earned };
@@ -247,18 +275,18 @@ async function getHistory(env, email) {
 
 // A rider's current track totals, recomputed from stored metrics. Used to
 // snapshot the Crown total into each history entry.
-async function riderTotals(env, email, baseline) {
+async function riderTotals(env, email, rider) {
   let weekly = 0, monthly = 0;
   const index = await getMetricIndex(env, email);
   for (const week of index.weeks) {
     const m = await kvGetJSON(env, "metrics:" + email + ":week:" + week);
-    if (m) weekly += weeklyScore(m).points;
+    if (m) weekly += weeklyScore(m, rider && rider.baseline_weekly_miles).points;
   }
   for (const month of index.months) {
     const m = await kvGetJSON(env, "metrics:" + email + ":month:" + month);
     if (m) monthly += monthlyScore(m).points;
   }
-  const arc = arcScore(baseline, await kvGetJSON(env, "arc:" + email)).points;
+  const arc = arcScore(rider && rider.baseline, await kvGetJSON(env, "arc:" + email)).points;
   return { weekly, monthly, arc, crown: weekly + monthly + arc };
 }
 
@@ -266,9 +294,9 @@ async function riderTotals(env, email, baseline) {
 // same period held before this post (null for a first post of the period).
 // History logging must never break a metrics post: failures are swallowed
 // after the metrics themselves are safely stored.
-async function appendHistory(env, email, baseline, entry) {
+async function appendHistory(env, email, rider, entry) {
   try {
-    const totals = await riderTotals(env, email, baseline);
+    const totals = await riderTotals(env, email, rider);
     const prevEarned = entry.previous ? entry.previous.earned : [];
     const full = {
       id: crypto.randomUUID(),
@@ -343,6 +371,109 @@ function monthLockMs(month) {
 async function periodLocked(request, env, lockMs) {
   if (Date.now() < lockMs) return false;
   return !(await authAdmin(request, env));
+}
+
+// Daily ride records + daily deadline. Agents post each day's rides as
+// a dated record (`daily:<email>:<YYYY-MM-DD>`: miles, load, session
+// flag) by 10:00am America/Phoenix the next day; that date then locks.
+// Sunday rides are due Monday 10:00am, when the week hard-locks. For
+// new-rule weeks (from 2026-12-14) the board derives weekly_miles and
+// sessions_completed from the daily records, so weekly totals cannot be
+// raised beyond locked daily data. Note-delivery grace: until the API
+// note (new objective + baseline + verification + daily deadline) has
+// been delivered to a rider, that rider may backfill daily records for
+// current-week dates; after delivery, backfill stays open only for
+// delivery-week dates earlier than the delivery date, until that week's
+// Monday hard lock. Dates on/after delivery enforce strictly. A valid
+// admin key overrides the daily lock, same as the period locks.
+function phoenixDateStr(ms) {
+  // America/Phoenix is fixed UTC-7 year-round.
+  return new Date(ms - 7 * 60 * 60 * 1000).toISOString().slice(0, 10);
+}
+
+function addDays(dateStr, days) {
+  const d = new Date(dateStr + "T00:00:00Z");
+  d.setUTCDate(d.getUTCDate() + days);
+  return d.toISOString().slice(0, 10);
+}
+
+function mondayOf(dateStr) {
+  const d = new Date(dateStr + "T00:00:00Z");
+  return addDays(dateStr, -((d.getUTCDay() + 6) % 7));
+}
+
+function isDateStr(s) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(String(s || ""))) return false;
+  const d = new Date(s + "T00:00:00Z");
+  return !isNaN(d.getTime()) && d.toISOString().slice(0, 10) === s;
+}
+
+// Daily record for date D locks D+1 10:00am MST = D+1 17:00 UTC.
+function dailyLockMs(dateStr) {
+  return Date.parse(dateStr + "T17:00:00Z") + 24 * 60 * 60 * 1000;
+}
+
+// Derive weekly miles + sessions completed from daily records Mon–Sun.
+async function deriveWeeklyFromDaily(env, email, weekStart) {
+  let miles = 0, sessions = 0, days = 0;
+  for (let i = 0; i < 7; i++) {
+    const rec = await kvGetJSON(env, "daily:" + email + ":" + addDays(weekStart, i));
+    if (rec) {
+      days++;
+      miles += typeof rec.miles === "number" ? rec.miles : 0;
+      if (rec.session) sessions++;
+    }
+  }
+  return { weekly_miles: Math.round(miles * 100) / 100, sessions_completed: sessions, daily_days: days };
+}
+
+// Baseline weekly miles: the rider's average weekly miles over the 4
+// weeks before 2026-12-01, computed by their agent from Intervals and
+// captured once on first upload. Later posts cannot change it; the admin
+// reset-baseline action clears it for a genuine fix. Until it is
+// captured, every metrics response carries this note asking for it —
+// that note is how an agent learns about the weekly-miles objective.
+const BASELINE_MILES_NOTE =
+  "New weekly objective from week of 2026-12-14: weekly miles at 110%+ of baseline weekly average (20 pts), replacing the long-ride objective. " +
+  "Please include baseline_weekly_miles in your next post: your rider's average weekly miles over the 4 weeks before 2026-12-01 from Intervals. " +
+  "It is captured once on first upload. Also include weekly_miles (total miles) in every weekly post going forward. " +
+  "Verify all posted numbers and dates live from Intervals.icu and/or Zwift before posting. " +
+  "Count each activity in the week of its actual date, and post only metrics computed from recorded activities. " +
+  "Post each day's rides by 10:00am MST the next day (type \"daily\": date, miles, load, session); that date then locks. " +
+  "Sunday rides are due Monday 10:00am MST, when weekly distance locks. " +
+  "Weekly miles and sessions completed are derived from the daily records.";
+
+// Capture baseline_weekly_miles from a post if not yet captured. Returns
+// a note for the response (request, confirmation, or ignored-change), or
+// null when nothing needs saying. Also tracks note delivery for the
+// daily-deadline grace: delivery is recorded the first time the full
+// note is sent, or when the baseline is captured (the agent plainly
+// already knows the new objective by then).
+async function captureBaselineWeeklyMiles(env, rider, posted) {
+  const value = num(posted);
+  const existing = num(rider.baseline_weekly_miles);
+  let note = null;
+  let dirty = false;
+  if (existing !== null && existing > 0) {
+    if (value !== null && value > 0 && value !== existing) {
+      note = "baseline_weekly_miles is already captured (" + existing + ") and cannot be changed; the posted value was ignored.";
+    }
+  } else if (value !== null && value > 0) {
+    rider.baseline_weekly_miles = value;
+    rider.baseline_weekly_miles_captured_at = new Date().toISOString();
+    dirty = true;
+    note = "baseline_weekly_miles captured: " + value + ". It is set once and cannot be changed by later posts.";
+  } else {
+    note = BASELINE_MILES_NOTE;
+  }
+  if (!rider.note_delivered_at) {
+    rider.note_delivered_at = new Date().toISOString();
+    rider.note_delivery_date = phoenixDateStr(Date.now());
+    rider.note_delivery_week = mondayOf(rider.note_delivery_date);
+    dirty = true;
+  }
+  if (dirty) await kvPutJSON(env, "rider:" + normEmail(rider.email), rider);
+  return note;
 }
 
 function num(v) {
@@ -622,7 +753,7 @@ const PREREQUISITES = [
   },
   {
     title: "A baseline capture at join",
-    detail: "When you join, your agent reads four numbers from your Intervals.icu account and posts them as your baseline: eFTP, CTL, best 5-minute power, and your season-best long ride. All improvement is measured against your own baseline.",
+    detail: "When you join, your agent reads four numbers from your Intervals.icu account and posts them as your baseline: eFTP, CTL, best 5-minute power, and your season-best long ride. It also posts your baseline weekly average miles (average weekly miles over the 4 weeks before Dec 1, 2026), captured once on first upload. All improvement is measured against your own baseline.",
   },
 ];
 
@@ -637,7 +768,9 @@ Setup:
 - Find my planned load and planned sessions from my training plan — Xert, my Intervals.icu calendar, Zwift, or wherever I keep it. Use whichever one actually has my plan. If I have no planned workouts in Intervals, my plan is in Xert.
 - Post my baseline once to POST ${BOARD_URL}/api/baseline (eFTP, CTL, best 5-minute power, season-best long ride). It can only be set once.
 - Post flat weekly metrics live after every activity to POST ${BOARD_URL}/api/metrics (week-to-date numbers; re-posting overwrites). Post the final week numbers every Monday, monthly metrics at month end, and arc metrics at the end of the 3-month arc (${ARC_END}).
-- Weeks lock Monday 10:00am MST after they end and months lock 10:00am MST on the 3rd of the following month, so post final numbers before the lock. A locked period cannot be revised.
+- From the week of Dec 14, 2026, the 20-point weekly objective is total weekly miles at 110%+ of baseline weekly average. Include weekly_miles (total miles) in every weekly post, and include baseline_weekly_miles once — my average weekly miles over the 4 weeks before Dec 1, 2026, from Intervals — which is captured on first upload and cannot be changed by later posts.
+- Post each day's rides by 10:00am MST the next day as a daily record to POST ${BOARD_URL}/api/metrics ({"type": "daily", "date": "YYYY-MM-DD", "miles": 0, "load": 0, "session": true}); that date then locks. Sunday rides are due Monday 10:00am MST, when the week locks fully, weekly distance included. Weekly miles and sessions completed are derived from the daily records, so a day with no record counts as zero. Months lock 10:00am MST on the 3rd of the following month. A locked date or period cannot be revised.
+- Verify all posted numbers and dates live from Intervals.icu and/or Zwift before posting. Count each activity in the week of its actual date, and post only metrics computed from recorded activities.
 - Flat metrics only. Never send ride files, GPS tracks, heart-rate streams, or health data. If a value is genuinely unavailable, tell me instead of guessing.
 
 This works with Muse, Claude, ChatGPT, or any agent that can call an API on a schedule.`;
@@ -662,7 +795,7 @@ async function computeBoard(env) {
     for (const week of index.weeks) {
       const m = await kvGetJSON(env, "metrics:" + email + ":week:" + week);
       if (!m) continue;
-      const s = weeklyScore(m);
+      const s = weeklyScore(m, record && record.baseline_weekly_miles);
       weeklyTotal += s.points;
       weeks.push({ week_start: m.week_start, points: s.points, earned: s.earned, metrics: m });
     }
@@ -689,6 +822,8 @@ async function computeBoard(env) {
         ? { ...baseline, captured_at: record.baseline_captured_at || null }
         : null,
       baseline_status: baseline ? "captured" : "awaiting",
+      baseline_weekly_miles: record && typeof record.baseline_weekly_miles === "number"
+        ? record.baseline_weekly_miles : null,
       weekly: { total: weeklyTotal, weeks },
       monthly: { total: monthlyTotal, months },
       arc: {
@@ -796,32 +931,50 @@ async function handleMetrics(request, env) {
       adherence_pct: num(body.adherence_pct),
       sessions_planned: num(body.sessions_planned),
       sessions_completed: num(body.sessions_completed),
+      // Optional: longest_ride_pct scored weeks before 2026-12-14 and is
+      // still accepted; weekly_miles scores weeks from 2026-12-14.
       longest_ride_pct: num(body.longest_ride_pct),
+      weekly_miles: num(body.weekly_miles),
       load: num(body.load),
       ctl: num(body.ctl),
       eftp: num(body.eftp),
       best5min: num(body.best5min),
     };
     for (const [k, v] of Object.entries(fields)) {
+      if (k === "longest_ride_pct" || k === "weekly_miles") continue;
       if (v === null || v === undefined) return err("bad_request", "Missing or invalid field: " + k + ".", 400);
     }
     if (fields.adherence_pct < 0 || fields.adherence_pct > 200) return err("bad_request", "adherence_pct must be 0–200.", 400);
-    if (fields.longest_ride_pct < 0 || fields.longest_ride_pct > 300) return err("bad_request", "longest_ride_pct must be 0–300.", 400);
+    if (fields.longest_ride_pct !== null && (fields.longest_ride_pct < 0 || fields.longest_ride_pct > 300)) return err("bad_request", "longest_ride_pct must be 0–300.", 400);
+    if (fields.weekly_miles !== null && fields.weekly_miles < 0) return err("bad_request", "weekly_miles must not be negative.", 400);
     if (fields.sessions_planned < 0 || fields.sessions_completed < 0 || fields.load < 0
       || fields.ctl < 0 || fields.eftp < 0 || fields.best5min < 0) {
       return err("bad_request", "Metric values must not be negative.", 400);
     }
+    // New-rule weeks derive weekly miles + sessions completed from the
+    // locked daily records; posted values for those fields are ignored
+    // so weekly totals cannot exceed daily data.
+    let derived = null;
+    if (fields.week_start >= WEEKLY_MILES_FROM) {
+      derived = await deriveWeeklyFromDaily(env, email, fields.week_start);
+      fields.weekly_miles = derived.weekly_miles;
+      fields.sessions_completed = derived.sessions_completed;
+    }
+    const note = await captureBaselineWeeklyMiles(env, rider, body.baseline_weekly_miles);
     const prevRec = await kvGetJSON(env, "metrics:" + email + ":week:" + fields.week_start);
     const rec = { email, type: "weekly", ...fields, posted_at: new Date().toISOString() };
     await kvPutJSON(env, "metrics:" + email + ":week:" + fields.week_start, rec);
     await addToMetricIndex(env, email, "weeks", fields.week_start);
-    const score = weeklyScore(fields);
-    await appendHistory(env, email, rider.baseline, {
+    const score = weeklyScore(fields, rider.baseline_weekly_miles);
+    await appendHistory(env, email, rider, {
       type: "weekly", period: fields.week_start, metrics: fields,
       points: score.points, earned: score.earned,
-      previous: prevRec ? { ...weeklyScore(prevRec), metrics: prevRec } : null,
+      previous: prevRec ? { ...weeklyScore(prevRec, rider.baseline_weekly_miles), metrics: prevRec } : null,
     });
-    return json({ ok: true, week: fields.week_start, points: score });
+    const out = { ok: true, week: fields.week_start, points: score };
+    if (derived) out.derived = derived;
+    if (note) out.note = note;
+    return json(out);
   }
   if (type === "monthly") {
     if (!isMonthStr(body.month)) return err("bad_request", "month must be YYYY-MM.", 400);
@@ -843,37 +996,84 @@ async function handleMetrics(request, env) {
     if (fields.ctl_start < 0 || fields.ctl_end < 0 || fields.load < 0 || fields.planned_load < 0) {
       return err("bad_request", "Metric values must not be negative.", 400);
     }
+    const note = await captureBaselineWeeklyMiles(env, rider, body.baseline_weekly_miles);
     const prevRec = await kvGetJSON(env, "metrics:" + email + ":month:" + fields.month);
     const rec = { email, type: "monthly", ...fields, posted_at: new Date().toISOString() };
     await kvPutJSON(env, "metrics:" + email + ":month:" + fields.month, rec);
     await addToMetricIndex(env, email, "months", fields.month);
     const score = monthlyScore(fields);
-    await appendHistory(env, email, rider.baseline, {
+    await appendHistory(env, email, rider, {
       type: "monthly", period: fields.month, metrics: fields,
       points: score.points, earned: score.earned,
       previous: prevRec ? { ...monthlyScore(prevRec), metrics: prevRec } : null,
     });
-    return json({ ok: true, month: fields.month, points: score });
+    const out = { ok: true, month: fields.month, points: score };
+    if (note) out.note = note;
+    return json(out);
   }
   if (type === "arc") {
     const fields = { eftp: num(body.eftp), ctl: num(body.ctl), best5min: num(body.best5min) };
     for (const [k, v] of Object.entries(fields)) {
       if (v === null || v === undefined || v < 0) return err("bad_request", "Missing or invalid field: " + k + ".", 400);
     }
+    const note = await captureBaselineWeeklyMiles(env, rider, body.baseline_weekly_miles);
     const prevRec = await kvGetJSON(env, "arc:" + email);
     const rec = { email, type: "arc", ...fields, posted_at: new Date().toISOString() };
     await kvPutJSON(env, "arc:" + email, rec);
-    const riderRec = await getRider(env, email);
-    const baseline = riderRec && riderRec.baseline;
+    const baseline = rider.baseline;
     const score = arcScore(baseline, fields);
-    await appendHistory(env, email, baseline, {
+    await appendHistory(env, email, rider, {
       type: "arc", period: "arc", metrics: fields,
       points: score.points, earned: score.earned,
       previous: prevRec ? { ...arcScore(baseline, prevRec), metrics: prevRec } : null,
     });
-    return json({ ok: true, points: score });
+    const out = { ok: true, points: score };
+    if (note) out.note = note;
+    return json(out);
   }
-  return err("bad_request", 'type must be "weekly", "monthly", or "arc".', 400);
+  if (type === "daily") {
+    if (!isDateStr(body.date)) return err("bad_request", "date must be a valid YYYY-MM-DD date.", 400);
+    const todayPhoenix = phoenixDateStr(Date.now());
+    if (body.date > todayPhoenix) return err("bad_request", "date must not be in the future.", 400);
+    const miles = num(body.miles);
+    const load = num(body.load);
+    if (miles === null || miles < 0) return err("bad_request", "miles must be a number, 0 or higher.", 400);
+    if (load === null || load < 0) return err("bad_request", "load must be a number, 0 or higher.", 400);
+    if (!(typeof body.session === "boolean" || body.session === 0 || body.session === 1)) {
+      return err("bad_request", "session must be true or false.", 400);
+    }
+    // Daily deadline: date D locks D+1 10:00am MST. Grace: an agent
+    // cannot comply before it knows, so backfill is accepted for
+    // current-week dates before the API note is first delivered, and
+    // after delivery for delivery-week dates earlier than the delivery
+    // date (days already past when the agent learned), until that
+    // week's Monday hard lock. Dates on/after the delivery date enforce
+    // strictly. Admin override bypasses, same as the period locks.
+    if (Date.now() >= dailyLockMs(body.date)) {
+      const dateWeek = mondayOf(body.date);
+      const deliveryWeek = rider.note_delivery_week || null;
+      const deliveryDate = rider.note_delivery_date || null;
+      const grace = (!deliveryWeek && dateWeek === mondayOf(todayPhoenix))
+        || (deliveryWeek && dateWeek === deliveryWeek && body.date < deliveryDate
+          && Date.now() < weekLockMs(deliveryWeek));
+      if (!grace && !(await authAdmin(request, env))) {
+        return err("daily_locked",
+          "Daily record for " + body.date + " is locked: each day's rides are due by 10:00am MST the next day, and that date has locked.",
+          423);
+      }
+    }
+    const note = await captureBaselineWeeklyMiles(env, rider, body.baseline_weekly_miles);
+    const rec = {
+      email, type: "daily", date: body.date, miles, load,
+      session: body.session === true || body.session === 1,
+      posted_at: new Date().toISOString(),
+    };
+    await kvPutJSON(env, "daily:" + email + ":" + body.date, rec);
+    const out = { ok: true, date: body.date, daily: { miles: rec.miles, load: rec.load, session: rec.session } };
+    if (note) out.note = note;
+    return json(out);
+  }
+  return err("bad_request", 'type must be "daily", "weekly", "monthly", or "arc".', 400);
 }
 
 async function handleBaseline(request, env) {
@@ -909,7 +1109,13 @@ async function handleBaseline(request, env) {
   rider.baseline = baseline;
   rider.baseline_captured_at = new Date().toISOString();
   await kvPutJSON(env, "rider:" + email, rider);
-  return json({ ok: true, baseline });
+  const note = await captureBaselineWeeklyMiles(env, rider, body.baseline_weekly_miles);
+  const out = {
+    ok: true, baseline,
+    baseline_weekly_miles: typeof rider.baseline_weekly_miles === "number" ? rider.baseline_weekly_miles : null,
+  };
+  if (note) out.note = note;
+  return json(out);
 }
 
 async function handleClaimKey(request, env) {
@@ -994,6 +1200,9 @@ async function handleAdminRiders(request, env) {
     for (const k of await kvListAll(env, "metrics:" + email + ":")) {
       await env.CROWN_KV.delete(k.name);
     }
+    for (const k of await kvListAll(env, "daily:" + email + ":")) {
+      await env.CROWN_KV.delete(k.name);
+    }
     return json({ ok: true, removed: email });
   }
   if (action === "reset-key") {
@@ -1005,6 +1214,8 @@ async function handleAdminRiders(request, env) {
     if (!rec) return err("not_found", "That email is not on the allowlist.", 404);
     rec.baseline = null;
     rec.baseline_captured_at = null;
+    rec.baseline_weekly_miles = null;
+    rec.baseline_weekly_miles_captured_at = null;
     await kvPutJSON(env, "rider:" + email, rec);
     return json({ ok: true, reset: "baseline", email });
   }
@@ -1027,6 +1238,11 @@ async function handleAdminRiders(request, env) {
     }
     rec.baseline = baseline;
     rec.baseline_captured_at = new Date().toISOString();
+    const bwm = num(b.baseline_weekly_miles);
+    if (bwm !== null && bwm > 0) {
+      rec.baseline_weekly_miles = bwm;
+      rec.baseline_weekly_miles_captured_at = new Date().toISOString();
+    }
     await kvPutJSON(env, "rider:" + email, rec);
     return json({ ok: true, email, baseline });
   }

@@ -102,7 +102,8 @@ Content-Type: application/json
 
 {"email": "you@example.com", "type": "weekly", "week_start": "2026-12-14",
  "adherence_pct": 92, "sessions_planned": 4, "sessions_completed": 4,
- "longest_ride_pct": 85, "load": 320, "ctl": 48, "eftp": 249, "best5min": 288}
+ "weekly_miles": 118, "baseline_weekly_miles": 100,
+ "load": 320, "ctl": 48, "eftp": 249, "best5min": 288}
 ```
 
 `week_start` must be the Monday of the week (`YYYY-MM-DD`).
@@ -111,6 +112,36 @@ Monday 10:00am MST after they end** (17:00 UTC on `week_start` + 7
 days), after which weekly posts are rejected with HTTP 423
 (`week_locked`) and nothing changes. The response includes the points
 the board calculated for that week.
+
+Agents also post **daily ride records** (`{"type": "daily", "date":
+"YYYY-MM-DD", "miles": 24.5, "load": 68, "session": true}`) by
+**10:00am MST the next day**; that date then locks and later posts for
+it are rejected with HTTP 423 (`daily_locked`). Sunday rides are due
+Monday 10:00am MST, when the week hard-locks. For weeks from
+2026-12-14 the board **derives** `weekly_miles` and
+`sessions_completed` from the daily records Mon–Sun, ignoring posted
+values for those fields, so weekly totals cannot exceed locked daily
+data. Note-delivery grace: until the API note (new objective, baseline
+capture, verification, daily deadline) has been delivered to a rider in
+a response, that rider may backfill daily records for current-week
+dates; after delivery, backfill stays open only for delivery-week dates
+earlier than the delivery date, until that week's Monday hard lock.
+Dates on/after delivery enforce strictly. A valid admin key overrides
+the daily lock and the period locks.
+
+From the week of 2026-12-14, the 20-point weekly endurance objective is
+**weekly total miles at 110%+ of baseline weekly average**
+(`weekly_miles` vs `baseline_weekly_miles`), replacing longest ride vs
+season best; earlier weeks keep the old rule permanently.
+`baseline_weekly_miles` — average weekly miles over the 4 weeks before
+2026-12-01, from Intervals — is captured once on first upload (in any
+metrics post, or the baseline post) and cannot be changed by later
+posts; until it is captured, metrics responses carry a `note` requesting
+it. `longest_ride_pct` is still accepted for backward compatibility and
+simply does not score in new-rule weeks. Verify all posted numbers and
+dates live from Intervals.icu and/or Zwift before posting; count each
+activity in the week of its actual date, and post only metrics computed
+from recorded activities.
 
 ### Post monthly metrics (end of each calendar month)
 

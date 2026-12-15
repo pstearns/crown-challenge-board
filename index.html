@@ -8,7 +8,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Bungee&family=Space+Grotesk:wght@400;500;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="/site.css?v=2026-12-12.2">
+<link rel="stylesheet" href="/site.css?v=2026-12-14.1">
 </head>
 <body>
 <div class="wrap">
@@ -287,6 +287,10 @@
         return "sessions " + m.sessions_completed + " of " + m.sessions_planned;
       case "long_ride":
         return "longest ride " + m.longest_ride_pct + "% of season best";
+      case "weekly_miles":
+        return m.weekly_miles + " mi vs " +
+          (rider && rider.baseline_weekly_miles != null ? rider.baseline_weekly_miles : "?") +
+          " mi baseline avg";
       case "mean_adherence":
         return "mean adherence " + m.mean_adherence_pct + "%";
       case "ctl_up":
@@ -315,6 +319,7 @@
     if (!lines.length) {
       lines.push({ cls: "flat", text: h.previous ? "No points change — numbers updated." : "First post — no objectives hit yet." });
     }
+    if (h.note) lines.push({ cls: "flat", text: h.note });
     return lines;
   }
   function deltaChip(delta) {
