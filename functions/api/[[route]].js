@@ -278,11 +278,15 @@ async function getHistory(env, email) {
 async function riderTotals(env, email, rider) {
   let weekly = 0, monthly = 0;
   const index = await getMetricIndex(env, email);
+  // Locked periods only: provisional posts drive the goal bars but join
+  // the totals only once the week or month has locked.
   for (const week of index.weeks) {
+    if (Date.now() < weekLockMs(week)) continue;
     const m = await kvGetJSON(env, "metrics:" + email + ":week:" + week);
     if (m) weekly += weeklyScore(m, rider && rider.baseline_weekly_miles).points;
   }
   for (const month of index.months) {
+    if (Date.now() < monthLockMs(month)) continue;
     const m = await kvGetJSON(env, "metrics:" + email + ":month:" + month);
     if (m) monthly += monthlyScore(m).points;
   }
@@ -442,7 +446,7 @@ const BASELINE_MILES_NOTE =
   "Post each day's rides by 10:00am MST the next day (type \"daily\": date, miles, load, session); that date then locks. " +
   "Sunday rides are due Monday 10:00am MST, when weekly distance locks. " +
   "Weekly miles and sessions completed are derived from the daily records. " +
-  "Also post provisional monthly metrics during the month (type \"monthly\": month, mean_adherence_pct, ctl_start, ctl_end as current CTL, load so far, planned_load for the full month) so the monthly goal bar fills live; the final monthly post still locks on the 3rd.";
+  "Also post provisional monthly metrics during the month (type \"monthly\": month, mean_adherence_pct, ctl_start, ctl_end as current CTL, load so far, planned_load for the full month) so the monthly goal bar fills live; provisional points join the totals only once the period locks (weeks Monday 10:00am MST, months the 3rd).";
 
 // Capture baseline_weekly_miles from a post if not yet captured. Returns
 // a note for the response (request, confirmation, or ignored-change), or
@@ -797,8 +801,9 @@ async function computeBoard(env) {
       const m = await kvGetJSON(env, "metrics:" + email + ":week:" + week);
       if (!m) continue;
       const s = weeklyScore(m, record && record.baseline_weekly_miles);
-      weeklyTotal += s.points;
-      weeks.push({ week_start: m.week_start, points: s.points, earned: s.earned, metrics: m });
+      const locked = Date.now() >= weekLockMs(m.week_start);
+      if (locked) weeklyTotal += s.points;
+      weeks.push({ week_start: m.week_start, points: s.points, earned: s.earned, locked, metrics: m });
     }
     weeks.sort((a, b) => (a.week_start < b.week_start ? -1 : 1));
 
@@ -808,8 +813,9 @@ async function computeBoard(env) {
       const m = await kvGetJSON(env, "metrics:" + email + ":month:" + month);
       if (!m) continue;
       const s = monthlyScore(m);
-      monthlyTotal += s.points;
-      months.push({ month: m.month, points: s.points, earned: s.earned, metrics: m });
+      const locked = Date.now() >= monthLockMs(m.month);
+      if (locked) monthlyTotal += s.points;
+      months.push({ month: m.month, points: s.points, earned: s.earned, locked, metrics: m });
     }
     months.sort((a, b) => (a.month < b.month ? -1 : 1));
 
