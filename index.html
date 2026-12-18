@@ -319,8 +319,8 @@
       fillEl.style.width = pct + "%";
       noteEl.textContent = picked.pts + " of " + maxSoFar + " max so far";
     }
-    fill("leader-weekly", pick(function (r) { return r.weekly.total; }), 100 * Math.max(0, weeksElapsed() - 1), "Max 100 / week");
-    fill("leader-monthly", pick(function (r) { return r.monthly.total; }), 100 * Math.max(0, monthsElapsed() - 1), "Max 100 / month");
+    fill("leader-weekly", pick(function (r) { return r.weekly.total; }), 100 * weeksElapsed(), "Max 100 / week");
+    fill("leader-monthly", pick(function (r) { return r.monthly.total; }), 100 * monthsElapsed(), "Max 100 / month");
     fill("leader-arc", pick(function (r) { return r.arc.total; }), 100, "Max 100");
   }
 
