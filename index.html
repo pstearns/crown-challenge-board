@@ -8,7 +8,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Bungee&family=Space+Grotesk:wght@400;500;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="/site.css?v=2026-12-17.1">
+<link rel="stylesheet" href="/site.css?v=2026-12-17.2">
 </head>
 <body>
 <div class="wrap">
@@ -182,6 +182,40 @@
       '</div></div>';
   }
 
+
+  /* Monthly goals, same idea smaller: 45 mean adherence / 30 CTL up /
+     25 load vs plan, from the latest monthly post (provisional during
+     the month, final after the 3rd). */
+  function monthBar(r) {
+    var months = (r.monthly && r.monthly.months) || [];
+    var mo = months.length ? months[months.length - 1] : null;
+    var m = mo ? (mo.metrics || {}) : {}, earned = mo ? (mo.earned || []) : [];
+    function seg(cls, pts, pct, label, done, title) {
+      var fill = Math.max(0, Math.min(100, pct || 0));
+      return '<div class="goal-seg ' + cls + (done ? " done" : "") + '" style="flex:' + pts +
+        '" title="' + esc(title) + '"><span class="goal-fill" style="width:' + fill + '%"></span>' +
+        '<span class="goal-lab">' + (done ? "✓ " : "") + esc(label) + '</span></div>';
+    }
+    var adh = typeof m.mean_adherence_pct === "number" ? m.mean_adherence_pct : null;
+    var cs = typeof m.ctl_start === "number" ? m.ctl_start : null;
+    var ce = typeof m.ctl_end === "number" ? m.ctl_end : null;
+    var load = typeof m.load === "number" ? m.load : null;
+    var plan = typeof m.planned_load === "number" && m.planned_load > 0 ? m.planned_load : null;
+    var head = mo ? "Month " + mo.month + " goals" : "Monthly goals — awaiting first post";
+    return '<div class="goal-wrap month"><div class="goal-head">' + esc(head) +
+      '</div><div class="goal-bar">' +
+      seg("g-adh", 45, adh != null ? adh / 85 * 100 : 0,
+        adh != null ? "Adherence " + Math.round(adh) + "% / 85%" : "Adherence —",
+        earned.indexOf("mean_adherence") >= 0, "45 pts at 85% mean weekly adherence") +
+      seg("g-ses", 30, cs != null && ce != null && cs > 0 ? ce / cs * 100 : 0,
+        cs != null && ce != null ? "CTL " + cs + " → " + ce : "CTL —",
+        earned.indexOf("ctl_up") >= 0, "30 pts if CTL ends the month higher than it started") +
+      seg("g-mi", 25, load != null && plan ? load / (0.9 * plan) * 100 : 0,
+        load != null && plan ? "Load " + Math.round(load / plan * 100) + "% / 90%" : "Load —",
+        earned.indexOf("load_plan") >= 0, "25 pts at 90% of planned monthly load") +
+      '</div></div>';
+  }
+
   function renderBoard(data) {
     var lanes = $("lanes");
     var status = $("board-status");
@@ -229,7 +263,7 @@
             '<span class="chip m">Monthly <b>' + r.monthly.total + '</b></span>' +
             '<span class="chip a">Arc <b>' + r.arc.total + '</b></span>' +
           '</div>' +
-          (badges ? '<div class="badges">' + badges + '</div>' : "") + goalBar(r) +
+          (badges ? '<div class="badges">' + badges + '</div>' : "") + goalBar(r) + monthBar(r) +
         '</div>' +
         '<div class="pins" aria-hidden="true">🚴</div>' +
         '<div class="total"><div class="num" data-total="' + r.crown + '">0</div><div class="lbl">Crown pts</div></div>';

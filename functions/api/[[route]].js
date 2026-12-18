@@ -441,7 +441,8 @@ const BASELINE_MILES_NOTE =
   "Count each activity in the week of its actual date, and post only metrics computed from recorded activities. " +
   "Post each day's rides by 10:00am MST the next day (type \"daily\": date, miles, load, session); that date then locks. " +
   "Sunday rides are due Monday 10:00am MST, when weekly distance locks. " +
-  "Weekly miles and sessions completed are derived from the daily records.";
+  "Weekly miles and sessions completed are derived from the daily records. " +
+  "Also post provisional monthly metrics during the month (type \"monthly\": month, mean_adherence_pct, ctl_start, ctl_end as current CTL, load so far, planned_load for the full month) so the monthly goal bar fills live; the final monthly post still locks on the 3rd.";
 
 // Capture baseline_weekly_miles from a post if not yet captured. Returns
 // a note for the response (request, confirmation, or ignored-change), or
