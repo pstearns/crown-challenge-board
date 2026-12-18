@@ -8,7 +8,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Bungee&family=Space+Grotesk:wght@400;500;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="/site.css?v=2026-12-17.2">
+<link rel="stylesheet" href="/site.css?v=2026-12-17.3">
 </head>
 <body>
 <div class="wrap">
@@ -169,13 +169,13 @@
     var miles = typeof m.weekly_miles === "number" ? m.weekly_miles : null;
     var bar = r.baseline_weekly_miles ? Math.round(r.baseline_weekly_miles * 1.1 * 10) / 10 : null;
     var miDone = earned.indexOf("weekly_miles") >= 0;
-    var miLabel = miles != null && bar ? miles + " / " + bar + " mi" : "Miles —";
+    var miLabel = miles != null && bar ? miles.toFixed(1) + " / " + bar.toFixed(1) + " mi" : "—";
     var miPct = miles != null && bar ? miles / bar * 100 : 0;
     return '<div class="goal-wrap"><div class="goal-head">Week of ' + esc(w.week_start) +
-      ' goals</div><div class="goal-bar">' +
-      seg("g-adh", 50, adh / 90 * 100, "Adherence " + Math.round(adh) + "% / 90%", adhDone,
+      ' goals · adherence · sessions · miles</div><div class="goal-bar">' +
+      seg("g-adh", 50, adh / 90 * 100, Math.round(adh) + "% / 90%", adhDone,
         "50 pts at 90% adherence (15 pts at 70%)") +
-      seg("g-ses", 30, sp ? sc / sp * 100 : 0, "Sessions " + sc + " / " + sp, sesDone,
+      seg("g-ses", 30, sp ? sc / sp * 100 : 0, sc + " / " + sp, sesDone,
         "30 pts for all planned sessions") +
       seg("g-mi", 20, miPct, miLabel, miDone,
         "20 pts at 110% of baseline weekly miles") +
@@ -201,17 +201,17 @@
     var ce = typeof m.ctl_end === "number" ? m.ctl_end : null;
     var load = typeof m.load === "number" ? m.load : null;
     var plan = typeof m.planned_load === "number" && m.planned_load > 0 ? m.planned_load : null;
-    var head = mo ? "Month " + mo.month + " goals" : "Monthly goals — awaiting first post";
+    var head = mo ? "Month " + mo.month + " goals · adherence · CTL · load" : "Monthly goals — awaiting first post";
     return '<div class="goal-wrap month"><div class="goal-head">' + esc(head) +
       '</div><div class="goal-bar">' +
       seg("g-adh", 45, adh != null ? adh / 85 * 100 : 0,
-        adh != null ? "Adherence " + Math.round(adh) + "% / 85%" : "Adherence —",
+        adh != null ? Math.round(adh) + "% / 85%" : "—",
         earned.indexOf("mean_adherence") >= 0, "45 pts at 85% mean weekly adherence") +
       seg("g-ses", 30, cs != null && ce != null && cs > 0 ? ce / cs * 100 : 0,
-        cs != null && ce != null ? "CTL " + cs + " → " + ce : "CTL —",
+        cs != null && ce != null ? cs + " → " + ce : "—",
         earned.indexOf("ctl_up") >= 0, "30 pts if CTL ends the month higher than it started") +
       seg("g-mi", 25, load != null && plan ? load / (0.9 * plan) * 100 : 0,
-        load != null && plan ? "Load " + Math.round(load / plan * 100) + "% / 90%" : "Load —",
+        load != null && plan ? Math.round(load / plan * 100) + "% / 90%" : "—",
         earned.indexOf("load_plan") >= 0, "25 pts at 90% of planned monthly load") +
       '</div></div>';
   }
