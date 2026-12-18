@@ -358,3 +358,18 @@
     .hist-line, .hist-area, .hist-dot, .hist-dot .pulse, .hist-tip { animation: none; }
     .hist-line { stroke-dashoffset: 0; }
   }
+
+  /* ---------- weekly goal bar (inside rider lanes) ---------- */
+  .goal-wrap { margin-top: 12px; }
+  .goal-head { font-size: 11px; font-weight: 700; letter-spacing: 0.18em; text-transform: uppercase; color: var(--muted); margin-bottom: 6px; }
+  .goal-bar { display: flex; gap: 4px; height: 32px; }
+  .goal-seg { position: relative; overflow: hidden; border-radius: 9px; border: 1px solid var(--glass-border); background: rgba(0,0,0,0.3); min-width: 0; }
+  .goal-fill { position: absolute; inset: 0 auto 0 0; transition: width 0.9s ease; opacity: 0.75; }
+  .g-adh .goal-fill { background: linear-gradient(90deg, rgba(0,229,255,0.45), var(--cyan)); box-shadow: 0 0 12px rgba(0,229,255,0.45); }
+  .g-ses .goal-fill { background: linear-gradient(90deg, rgba(185,103,255,0.45), var(--purple)); box-shadow: 0 0 12px rgba(185,103,255,0.45); }
+  .g-mi .goal-fill { background: linear-gradient(90deg, rgba(255,46,136,0.45), var(--pink)); box-shadow: 0 0 12px rgba(255,46,136,0.45); }
+  .goal-seg.done { border-color: rgba(255,210,63,0.7); box-shadow: 0 0 14px rgba(255,210,63,0.3); }
+  .goal-seg.done .goal-fill { opacity: 1; }
+  .goal-lab { position: relative; z-index: 1; height: 100%; display: flex; align-items: center; justify-content: center; padding: 0 6px; font-size: 12px; font-weight: 700; color: var(--ink); text-shadow: 0 1px 3px rgba(0,0,0,0.7); white-space: nowrap; overflow: hidden; }
+  .goal-seg.done .goal-lab { color: #fff; }
+  @media (max-width: 640px) { .goal-lab { font-size: 10.5px; padding: 0 3px; } }

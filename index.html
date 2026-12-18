@@ -8,7 +8,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Bungee&family=Space+Grotesk:wght@400;500;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="/site.css?v=2026-12-14.1">
+<link rel="stylesheet" href="/site.css?v=2026-12-17.1">
 </head>
 <body>
 <div class="wrap">
@@ -148,6 +148,40 @@
   var lastLeaderKey = null;
   try { lastLeaderKey = localStorage.getItem("crown:lastLeader"); } catch (e) {}
 
+
+  /* This week's goals inside each rider lane: three segments sized by
+     points (50 adherence / 30 sessions / 20 miles), filled by progress,
+     solid with a check once achieved. */
+  function goalBar(r) {
+    var weeks = (r.weekly && r.weekly.weeks) || [];
+    if (!weeks.length) return "";
+    var w = weeks[weeks.length - 1], m = w.metrics || {}, earned = w.earned || [];
+    function seg(cls, pts, pct, label, done, title) {
+      var fill = Math.max(0, Math.min(100, pct || 0));
+      return '<div class="goal-seg ' + cls + (done ? " done" : "") + '" style="flex:' + pts +
+        '" title="' + esc(title) + '"><span class="goal-fill" style="width:' + fill + '%"></span>' +
+        '<span class="goal-lab">' + (done ? "✓ " : "") + esc(label) + '</span></div>';
+    }
+    var adh = typeof m.adherence_pct === "number" ? m.adherence_pct : 0;
+    var adhDone = earned.indexOf("adherence_high") >= 0;
+    var sp = m.sessions_planned || 0, sc = m.sessions_completed || 0;
+    var sesDone = earned.indexOf("all_sessions") >= 0;
+    var miles = typeof m.weekly_miles === "number" ? m.weekly_miles : null;
+    var bar = r.baseline_weekly_miles ? Math.round(r.baseline_weekly_miles * 1.1 * 10) / 10 : null;
+    var miDone = earned.indexOf("weekly_miles") >= 0;
+    var miLabel = miles != null && bar ? miles + " / " + bar + " mi" : "Miles —";
+    var miPct = miles != null && bar ? miles / bar * 100 : 0;
+    return '<div class="goal-wrap"><div class="goal-head">Week of ' + esc(w.week_start) +
+      ' goals</div><div class="goal-bar">' +
+      seg("g-adh", 50, adh / 90 * 100, "Adherence " + Math.round(adh) + "% / 90%", adhDone,
+        "50 pts at 90% adherence (15 pts at 70%)") +
+      seg("g-ses", 30, sp ? sc / sp * 100 : 0, "Sessions " + sc + " / " + sp, sesDone,
+        "30 pts for all planned sessions") +
+      seg("g-mi", 20, miPct, miLabel, miDone,
+        "20 pts at 110% of baseline weekly miles") +
+      '</div></div>';
+  }
+
   function renderBoard(data) {
     var lanes = $("lanes");
     var status = $("board-status");
@@ -195,7 +229,7 @@
             '<span class="chip m">Monthly <b>' + r.monthly.total + '</b></span>' +
             '<span class="chip a">Arc <b>' + r.arc.total + '</b></span>' +
           '</div>' +
-          (badges ? '<div class="badges">' + badges + '</div>' : "") +
+          (badges ? '<div class="badges">' + badges + '</div>' : "") + goalBar(r) +
         '</div>' +
         '<div class="pins" aria-hidden="true">🚴</div>' +
         '<div class="total"><div class="num" data-total="' + r.crown + '">0</div><div class="lbl">Crown pts</div></div>';
